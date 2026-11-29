@@ -88,7 +88,7 @@ class DesktopSessionTests(unittest.TestCase):
                     for method in (window._start_analysis, window._start_sequential_analysis,
                                    window._start_apply_indexes, window._start_rollback_indexes,
                                    window._start_variant_comparison, window._start_xgb_training,
-                                   window._start_dqn_training, window._start_batch_calibration, window._test_connection):
+                                   window._start_dqn_training, window._start_batch_calibration, window._load_source_schemas):
                         method()
                 start.assert_not_called()
                 confirm.assert_not_called()
@@ -109,8 +109,11 @@ class DesktopSessionTests(unittest.TestCase):
             try:
                 getattr(window, field).setText("")
                 with patch.object(window, "_start_worker") as start, patch("pqo.desktop.QMessageBox.warning") as warning:
-                    for method in (window._start_analysis, window._start_sequential_analysis,
-                                   window._start_rewrite_analysis, window._test_connection, window._save_settings):
+                    methods = [window._start_analysis, window._start_sequential_analysis,
+                               window._start_rewrite_analysis, window._save_settings]
+                    if field != "allowed_schemas_edit":
+                        methods.append(window._load_source_schemas)
+                    for method in methods:
                         method()
                 start.assert_not_called()
                 self.assertTrue(warning.called)

@@ -1,5 +1,6 @@
 """Transaction inventory and estimated-plan tab, kept separate from SELECT trials."""
 from collections import Counter
+from html import escape
 import json
 from pathlib import Path
 
@@ -57,7 +58,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_password_button.hide()
         page = QWidget()
         layout = QVBoxLayout(page)
-        title = QLabel("Транзакции: индексы и переписывание SELECT на копиях")
+        title = QLabel("Проверка транзакции")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
         full_note = (
@@ -66,22 +67,35 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
             "SELECT-проба выполняется отдельно на подтверждённой тестовой копии. "
             "Реальная запись доступна отдельно в «Выполнение на копиях» и «Переписывание SELECT»: ограниченные режимы с новыми одноразовыми БД."
         )
-        note = QLabel('Разбор и планы не запускают команды. Фактические пробы — на тестовых копиях; запись и COMMIT — только на новых одноразовых БД.')
-        note.setToolTip(full_note)
-        note.setWordWrap(True)
-        layout.addWidget(note)
+        self.transaction_guide_context = QLabel()
+        self.transaction_guide_context.setTextFormat(Qt.TextFormat.PlainText)
+        self.transaction_guide_context.setWordWrap(True)
+        self.transaction_guide_context.setToolTip(full_note)
+        layout.addWidget(self.transaction_guide_context)
         self.transaction_editor = QPlainTextEdit()
         self.transaction_editor.setFont(QFont("Consolas", 11))
         self.transaction_editor.setPlainText("BEGIN;\nSELECT 1;\nCOMMIT;")
         actions = QHBoxLayout()
         self.transaction_load_button = QPushButton("Открыть SQL-файл")
         self.transaction_inspect_button = QPushButton("Разобрать транзакцию")
-        self.transaction_inspect_button.setObjectName("primaryButton")
         self.transaction_plan_button = QPushButton("Получить оценочные планы")
-        self.transaction_cancel_button = QPushButton("Отменить анализ транзакции")
-        for button in (self.transaction_load_button, self.transaction_inspect_button,
-                       self.transaction_plan_button, self.transaction_cancel_button):
+        self.transaction_cancel_button = QPushButton("Отменить проверку")
+        self.transaction_edit_button = QPushButton("Редактировать SQL")
+        self.transaction_edit_button.clicked.connect(
+            lambda: self.transaction_workspace_mode.setCurrentIndex(
+                self.transaction_workspace_mode.findData("sql")
+            )
+        )
+        self.transaction_next_button = QPushButton()
+        self.transaction_next_button.setObjectName("primaryButton")
+        self.transaction_next_button.clicked.connect(self._run_transaction_guide_action)
+        for button in (self.transaction_load_button, self.transaction_edit_button,
+                       self.transaction_inspect_button, self.transaction_plan_button,
+                       self.transaction_next_button, self.transaction_cancel_button):
             actions.addWidget(button)
+        self.transaction_guide_hint = QLabel()
+        self.transaction_guide_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.transaction_guide_hint.setWordWrap(True)
         self.transaction_status = QLabel("Транзакция не запускалась. Начните с локального разбора.")
         self.transaction_status.setTextFormat(Qt.TextFormat.PlainText)
         self.transaction_status.setWordWrap(True)
@@ -145,6 +159,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_views.addTab(self.transaction_resource_page, "Ресурсы транзакции")
         self.transaction_views.addTab(self.transaction_load_page, "Нагрузка")
         layout.addLayout(actions)
+        layout.addWidget(self.transaction_guide_hint)
         self._build_transaction_workspace(layout, index_actions, trial_actions, comparison_actions)
         layout.addWidget(self.transaction_status)
         layout.addWidget(self.transaction_password_button)
@@ -154,11 +169,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
             "Полная запись и COMMIT доступны отдельно в «Выполнение на копиях» и «Переписывание SELECT» для ограниченного SQL на новых одноразовых БД. "
             "Применения к исходной БД нет. SQL автоматически не сохраняется."
         )
-        limits = QLabel('Планы относятся к исходному состоянию; стоимость PostgreSQL — не миллисекунды. Применения к исходной БД нет. SQL автоматически не сохраняется.')
-        limits.setToolTip(full_limits)
-        limits.setWordWrap(True)
-        limits.setObjectName("mutedLabel")
-        layout.addWidget(limits)
+        self.transaction_status.setToolTip(full_limits)
         self.transaction_load_button.clicked.connect(self._load_transaction_file)
         self.transaction_inspect_button.clicked.connect(self._start_transaction_inspection)
         self.transaction_plan_button.clicked.connect(self._start_transaction_planning)
@@ -166,6 +177,9 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_index_button.clicked.connect(self._start_transaction_indexes)
         self.transaction_table.itemSelectionChanged.connect(self._show_transaction_statement)
         self.transaction_index_table.itemSelectionChanged.connect(self._transaction_index_selection_changed)
+        self.transaction_index_table.itemChanged.connect(
+            lambda item: self._refresh_workflow() if item.column() == 0 else None
+        )
         self.transaction_views.currentChanged.connect(self._show_transaction_view)
         self.transaction_editor.textChanged.connect(self._invalidate_transaction)
         for editor in (self.host_edit, self.database_edit, self.user_edit,
@@ -375,10 +389,16 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
             self.transaction_plan_report = report
             self._render_transaction_inventory()
             self._transaction_reveal_analysis()
-            planned = sum(item.status == "planned" for item in report.statements)
+            sql_plans = [item for item in report.statements if item.status != "control"]
+            planned = sum(item.status == "planned" for item in sql_plans)
+            issue = next((item for item in sql_plans if item.status != "planned"), None)
+            reason = (
+                f"\nПлан команды №{issue.number} не получен. {issue.explanation}"
+                if issue else ""
+            )
             self.transaction_status.setText(
-                f"База {report.database_name}: планов получено {planned}/{len(report.statements)}. "
-                "Остальные причины указаны по командам. Транзакция не запускалась, данные не изменялись."
+                f"База {report.database_name}. Получено планов {planned}/{len(sql_plans)}. "
+                f"Транзакция не запускалась, данные не изменялись.{reason}"
             )
         self._set_query_actions_enabled(True)
 
@@ -438,7 +458,10 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
                 str(plan.root.get("Node Type", "—")) if plan else "—",
                 f"{plan.root['Total Cost']:,.2f}" if plan and "Total Cost" in plan.root else "—"]
             for column, value in enumerate(values):
-                self.transaction_table.setItem(row, column, QTableWidgetItem(value))
+                cell = QTableWidgetItem(value)
+                if column == 4 and plan:
+                    cell.setToolTip(f"<qt>{escape(plan.explanation)}</qt>")
+                self.transaction_table.setItem(row, column, cell)
         self.transaction_table.selectRow(0)
         self._show_transaction_statement()
 

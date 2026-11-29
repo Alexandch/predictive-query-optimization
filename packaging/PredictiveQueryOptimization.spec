@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+import tomllib
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
@@ -88,9 +89,12 @@ collection = COLLECT(
 )
 
 if sys.platform == "darwin":
+    with (ROOT / "pyproject.toml").open("rb") as metadata:
+        version = tomllib.load(metadata)["project"]["version"]
     app = BUNDLE(
         collection,
         name="PredictiveQueryOptimization.app",
         icon=str(ROOT / "assets" / "pqo.ico"),
         bundle_identifier="org.pqo.PredictiveQueryOptimization",
+        version=version,
     )

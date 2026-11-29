@@ -44,12 +44,14 @@ class TransactionOptimizationTabMixin:
         body = QVBoxLayout(content)
         body.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.transaction_optimization_page.setWidget(content)
+        self.transaction_optimization_status = QLabel()
+        self.transaction_optimization_status.setWordWrap(True)
+        self.transaction_optimization_status.setTextFormat(Qt.TextFormat.PlainText)
+        body.addWidget(self.transaction_optimization_status)
         note = QLabel(
-            "Сравните исходную транзакцию, выбранные индексы, замену SELECT и оба изменения вместе. "
-            "Во всех вариантах сохраняются порядок записи и режимы транзакции."
+            "Сравните исходный SQL, индексы, переписывание и оба изменения вместе."
         )
         note.setWordWrap(True)
-        body.addWidget(note)
         self.transaction_optimization_context = QLabel()
         self.transaction_optimization_context.setWordWrap(True)
         body.addWidget(self.transaction_optimization_context)
@@ -74,6 +76,7 @@ class TransactionOptimizationTabMixin:
         self.transaction_optimization_options = QWidget()
         options_body = QVBoxLayout(self.transaction_optimization_options)
         options_body.setContentsMargins(0, 0, 0, 0)
+        options_body.addWidget(note)
         self.transaction_optimization_options_toggle.toggled.connect(
             self.transaction_optimization_options.setVisible
         )
@@ -125,7 +128,7 @@ class TransactionOptimizationTabMixin:
             )
         )
         self.transaction_optimization_confirm = QCheckBox(
-            "Разрешаю выполнение транзакции и создание/удаление одноразовых копий тестового эталона"
+            "Разрешаю выполнить транзакцию на одноразовых копиях"
         )
         options_body.addWidget(self.transaction_optimization_confirm)
         actions = QHBoxLayout()
@@ -135,12 +138,6 @@ class TransactionOptimizationTabMixin:
         actions.addWidget(self.transaction_optimization_button, 1)
         actions.addWidget(self.transaction_optimization_export)
         body.addLayout(actions)
-        self.transaction_optimization_status = QLabel(
-            "Подготовьте замену SELECT и отметьте индексы в списке кандидатов."
-        )
-        self.transaction_optimization_status.setWordWrap(True)
-        self.transaction_optimization_status.setTextFormat(Qt.TextFormat.PlainText)
-        body.addWidget(self.transaction_optimization_status)
         self.transaction_optimization_details_check = QCheckBox(
             "Показать чтение, запись и стоимость индексов"
         )
@@ -249,8 +246,18 @@ class TransactionOptimizationTabMixin:
             if index >= 0:
                 number = self._transaction_select_rewrite_options[index].number
                 rewrite_label = 'вся транзакция' if number is None else f'SELECT № {number}'
+        blockers = []
+        if not 1 <= count <= 2:
+            blockers.append("отметьте 1–2 индекса")
+        if not ready or not self.transaction_select_rewrite_variant.toPlainText().strip():
+            blockers.append("подготовьте вариант SQL")
+        if not self.transaction_optimization_reference.text().strip():
+            blockers.append("укажите эталон")
+        if not self.transaction_optimization_confirm.isChecked():
+            blockers.append("подтвердите создание копий")
+        selection = f"Выбрано индексов: {count}. Вариант SQL: {rewrite_label}."
         self.transaction_optimization_context.setText(
-            f"Отмечено индексов: {count}. Вариант SQL: {rewrite_label}"
+            selection + (" Перед запуском " + ", ".join(blockers) + "." if blockers else "")
         )
         for field in (
             self.transaction_optimization_reference,
@@ -260,14 +267,7 @@ class TransactionOptimizationTabMixin:
             self.transaction_optimization_confirm,
         ):
             field.setEnabled(idle)
-        self.transaction_optimization_button.setEnabled(
-            idle
-            and ready
-            and 1 <= count <= 2
-            and self.transaction_optimization_confirm.isChecked()
-            and bool(self.transaction_optimization_reference.text().strip())
-            and bool(self.transaction_select_rewrite_variant.toPlainText().strip())
-        )
+        self.transaction_optimization_button.setEnabled(idle and not blockers)
         self.transaction_optimization_export.setEnabled(
             idle and self.transaction_optimization_report is not None
         )
@@ -382,8 +382,12 @@ class TransactionOptimizationTabMixin:
                     "not_recommended": "Изменения не дали достаточного общего эффекта.",
                     "inconclusive": "Недостаточно надёжных данных для общей рекомендации.",
                 }[report.decision]
+            all_data_equal = len(report.variants) == 3 and all(
+                variant.measurement.correctness_verified for variant in report.variants
+            )
             message = (
                 message.rstrip(". ")
+                + (". Сверка результатов и итоговых данных подтверждена" if all_data_equal else "")
                 + ". Удаление копий "
                 + (
                     "подтверждено."
@@ -396,6 +400,7 @@ class TransactionOptimizationTabMixin:
             self._render_transaction_optimization()
             self.transaction_optimization_options_toggle.setChecked(False)
             self.transaction_views.setCurrentIndex(10)
+            self.transaction_optimization_page.verticalScrollBar().setValue(0)
             self._show_transaction_optimization()
         else:
             self.transaction_status.setText(

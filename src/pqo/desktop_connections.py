@@ -26,6 +26,7 @@ from .connections import (
     encode_profiles,
     endpoint,
     discover_schemas,
+    password_failure,
     prepare_service_schema,
 )
 
@@ -62,6 +63,7 @@ class DesktopConnectionsMixin:
     def _build_schema_picker(self, layout):
         row = QHBoxLayout()
         self.schema_load_button = QPushButton("Подключиться и загрузить схемы")
+        self.schema_load_button.setObjectName("primaryButton")
         self.schema_load_button.clicked.connect(self._load_source_schemas)
         self.schema_all_button = QPushButton("Выбрать все")
         self.schema_none_button = QPushButton("Снять выбор")
@@ -78,6 +80,7 @@ class DesktopConnectionsMixin:
         self.source_schema_list = QListWidget()
         self.source_schema_list.setMaximumHeight(125)
         self.source_schema_list.itemChanged.connect(self._schema_checks_changed)
+        self.source_schema_list.hide()
         layout.addWidget(self.source_schema_list)
         self.source_connection_status = QLabel(
             "Схемы можно ввести через запятую или загрузить с сервера. Ничего не создаётся."
@@ -85,13 +88,12 @@ class DesktopConnectionsMixin:
         self.source_connection_status.setWordWrap(True)
         layout.addWidget(self.source_connection_status)
 
-    def _build_connection_manager(self, layout):
+    def _build_connection_manager(self, layout, source_actions):
         self._profile_passwords = {}
         self._switching_profile = False
         self._profiles_load_error = None
         self._service_load_error = None
         self._schema_snapshot = None
-        self._build_schema_picker(layout)
         self.source_ssl_combo = ssl_choice()
         source_defaults = DatabaseSettings.from_env()
         self.source_ssl_combo.setCurrentIndex(
@@ -109,6 +111,8 @@ class DesktopConnectionsMixin:
         ssl_row.addWidget(self.source_ssl_combo)
         ssl_row.addWidget(self.source_cert_edit, 1)
         layout.addLayout(ssl_row)
+        self._build_schema_picker(layout)
+        layout.addLayout(source_actions)
         service = QGroupBox(
             "Служебная БД — история всех подключений (отдельно от исследуемой)"
         )
@@ -230,11 +234,13 @@ class DesktopConnectionsMixin:
             self.host_edit,
             self.database_edit,
             self.user_edit,
-            self.allowed_schemas_edit,
             self.password_edit,
             self.source_cert_edit,
         ):
             field.textChanged.connect(self._source_connection_edited)
+        self.allowed_schemas_edit.textChanged.connect(
+            lambda _: self._source_connection_edited(schemas_only=True)
+        )
         self.port_spin.valueChanged.connect(self._source_connection_edited)
         self.source_ssl_combo.currentIndexChanged.connect(
             self._source_connection_edited
@@ -287,6 +293,7 @@ class DesktopConnectionsMixin:
                 self._profile_passwords.get(endpoint(profile.settings()), "")
             )
             self.source_schema_list.clear()
+            self.source_schema_list.hide()
             self._schema_snapshot = None
         finally:
             self._switching_profile = False
@@ -440,10 +447,10 @@ class DesktopConnectionsMixin:
         self._fill_profile_combos()
         return True
 
-    def _source_connection_edited(self, *_):
+    def _source_connection_edited(self, *_, schemas_only=False):
         if getattr(self, "_switching_profile", False):
             return
-        if hasattr(self,'_workflow_connected'):
+        if not schemas_only and hasattr(self,'_workflow_connected'):
             self._workflow_last_error=None
             try:self._workflow_connected.discard(endpoint(self._source_catalog_settings()))
             except ValueError:pass
@@ -474,11 +481,14 @@ class DesktopConnectionsMixin:
                 self.source_schema_list.blockSignals(True)
                 self.source_schema_list.clear()
                 self.source_schema_list.blockSignals(False)
+                self.source_schema_list.hide()
                 self._schema_snapshot = None
         self._reset_structural_feedback()
         if hasattr(self, "source_connection_status"):
             self.source_connection_status.setText(
-                "Подключение изменено. Загрузите схемы или задайте их явно; прежние результаты сброшены."
+                "Набор схем изменён. Сохраните настройки перед следующим запуском."
+                if schemas_only else
+                "Подключение изменено. Загрузите схемы или задайте их вручную."
             )
         self._refresh_calibration_status()
         self._refresh_managed_index_state()
@@ -505,6 +515,7 @@ class DesktopConnectionsMixin:
             return
         self._schema_snapshot = settings
         self.source_connection_status.setText("Подключаюсь и читаю доступные схемы…")
+        self.source_connection_status.setToolTip("")
         worker = Worker(discover_schemas, settings)
         worker.signals.succeeded.connect(
             lambda result: self._source_schemas_loaded(settings, result)
@@ -534,9 +545,11 @@ class DesktopConnectionsMixin:
             )
             self.source_schema_list.addItem(item)
         self.source_schema_list.blockSignals(False)
+        self.source_schema_list.setVisible(bool(rows))
         self._schema_checks_changed()
         if hasattr(self,'_workflow_connected'):
             self._workflow_last_error=None
+            self.workflow_status.setToolTip("")
             self._workflow_connected.add(endpoint(self._source_catalog_settings()))
             self._refresh_workflow()
         self.source_connection_status.setText(
@@ -544,9 +557,18 @@ class DesktopConnectionsMixin:
         )
 
     def _source_schemas_failed(self,message):
-        self.source_connection_status.setText('Схемы не загружены: '+message)
+        auth = password_failure(message)
+        friendly = {
+            "missing": "Введите пароль этого подключения и снова загрузите схемы.",
+            "invalid": "PostgreSQL отклонил пароль. Проверьте пользователя и пароль.",
+        }.get(auth, "Подключение не удалось. Проверьте хост, порт и параметры SSL.")
+        self.source_connection_status.setText(friendly)
+        self.source_connection_status.setToolTip(message)
         if hasattr(self,'workflow_status'):
-            self._workflow_last_error='Не удалось проверить подключение: '+message
+            if self._schema_snapshot is not None:
+                self._workflow_connected.discard(endpoint(self._schema_snapshot))
+            self._workflow_last_error=friendly
+            self.workflow_status.setToolTip(message)
             self._refresh_workflow()
 
     def _set_all_schemas(self, checked):

@@ -574,6 +574,10 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         title = QLabel("Анализ SQL-запроса")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
+        self.analysis_database_target = QLabel()
+        self.analysis_database_target.setTextFormat(Qt.TextFormat.PlainText)
+        self.analysis_database_target.setWordWrap(True)
+        layout.addWidget(self.analysis_database_target)
 
         self.rewrite_notice = QLabel()
         self.rewrite_notice.setWordWrap(True)
@@ -777,7 +781,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
         index_management_row = QHBoxLayout()
         self.apply_indexes_button = QPushButton(
-            "Применить проверенные индексы и измерить"
+            "Создать индексы в выбранной БД"
         )
         self.apply_indexes_button.setEnabled(False)
         self.apply_indexes_button.setToolTip(
@@ -803,7 +807,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
         rewrite_management_row = QHBoxLayout()
         self.apply_rewrite_button = QPushButton(
-            "Применить проверенный SQL и измерить"
+            "Заменить SQL в редакторе и измерить"
         )
         self.apply_rewrite_button.setEnabled(False)
         self.apply_rewrite_button.setToolTip(
@@ -1131,8 +1135,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         form.addRow("Порт", self.port_spin)
         form.addRow("Исследуемая база", self.database_edit)
         form.addRow("Пользователь", self.user_edit)
-        form.addRow("Схемы для анализа", self.allowed_schemas_edit)
         form.addRow("Пароль", self.password_edit)
+        self.allowed_schemas_edit.setPlaceholderText("Можно ввести имена через запятую")
+        form.addRow("Схемы для анализа", self.allowed_schemas_edit)
         self._advanced_settings_rows.append(form.rowCount())
         form.addRow("Модель XGBoost", self._path_row(self.xgb_model_edit, False))
         trial_actions = QHBoxLayout()
@@ -1170,16 +1175,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         note.setObjectName("mutedLabel")
         layout.addWidget(note)
         actions = QHBoxLayout()
-        test_button = QPushButton("Проверить подключение")
-        test_button.clicked.connect(self._test_connection)
         save_button = QPushButton("Сохранить настройки")
-        save_button.setObjectName("primaryButton")
         save_button.clicked.connect(self._save_settings)
-        actions.addWidget(test_button)
+        home_button = QPushButton("К шагам проверки")
+        home_button.clicked.connect(self._workflow_show_home)
         actions.addWidget(save_button)
+        actions.addWidget(home_button)
         actions.addStretch()
-        layout.addLayout(actions)
-        self._build_connection_manager(layout)
+        self._build_connection_manager(layout, actions)
         layout.addStretch()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -1296,7 +1299,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.tabs.insertTab(2, page, "Эксперименты")
 
     def _build_training_tab(self) -> None:
-        page = self.training_page = QWidget()
+        page = QWidget()
         layout = QVBoxLayout(page)
         title = QLabel("Обучение моделей")
         title.setObjectName("pageTitle")
@@ -1367,7 +1370,11 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.training_log.setReadOnly(True)
         self.training_log.setPlaceholderText("Здесь появятся метрики обучения.")
         layout.addWidget(self.training_log)
-        self.tabs.addTab(page, "Обучение")
+        self.training_page = QScrollArea()
+        self.training_page.setWidgetResizable(True)
+        self.training_page.setFrameShape(QFrame.Shape.NoFrame)
+        self.training_page.setWidget(page)
+        self.tabs.addTab(self.training_page, "Обучение")
 
     def _path_row(self, editor: QLineEdit, directory: bool) -> QWidget:
         widget = QWidget()
@@ -2450,9 +2457,11 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         total_size_mib = sum(
             step.index_size_bytes for step in plan.steps
         ) / 1024 / 1024
+        settings = self._database_settings()
         answer = QMessageBox.question(
             self,
             "Применить индексы к базе данных?",
+            f"Целевая БД: {settings.host}:{settings.port}/{settings.dbname}\n\n"
             "Следующие индексы будут созданы постоянно, а запрос будет повторно "
             "измерен три раза:\n\n"
             f"{statements}\n\n"
@@ -2463,6 +2472,8 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             "блокировать запись во время построения.\n\n"
             "Приложение запишет точные имена созданных индексов, чтобы их можно "
             "было удалить кнопкой «Откатить применённые индексы». Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -2476,7 +2487,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             sql_text,
             tuple(step.action for step in plan.steps),
             self._managed_index_path(),
-            self._database_settings(),
+            settings,
             repetitions=3,
         )
         worker.signals.succeeded.connect(self._indexes_applied)
@@ -2790,7 +2801,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 "Мультимножества строк совпали на текущем снимке БД (EXCEPT ALL); "
                 "это не доказательство для всех возможных данных или порядка строк.\n"
                 "Для установки этого текста в редактор используйте отдельную кнопку "
-                "«Применить проверенный SQL и измерить»."
+                "«Заменить SQL в редакторе и измерить»."
                 f"{preserved_index_text}"
             )
             self.statusBar().showMessage(
@@ -3297,11 +3308,6 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self._task_failed(f"{type(exc).__name__}: {exc}")
         else:
             self.statusBar().showMessage(f"Эксперимент экспортирован: {selected}")
-
-    def _test_connection(self) -> None:
-        if not self._user_action_ready():
-            return
-        self._load_source_schemas()
 
     def _save_settings(self) -> None:
         if not self._user_action_ready():

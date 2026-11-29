@@ -299,6 +299,33 @@ class DesktopTests(unittest.TestCase):
         finally:
             window.close()
 
+    def test_transaction_plan_summary_shows_failure_and_excludes_control_commands(self):
+        from pqo.transaction_inspection import inspect_transaction
+        from pqo.transaction_planning import StatementPlan, TransactionPlanReport
+        window = MainWindow()
+        try:
+            text = "BEGIN; SAVEPOINT s; SELECT * FROM retail.incoming; RELEASE s; COMMIT;"
+            window.transaction_editor.setPlainText(text)
+            settings = window._database_settings()
+            inspection = inspect_transaction(text)
+            window._transaction_inspected((text, inspection))
+            failure = 'PostgreSQL [42P01]: relation "retail.incoming" does not exist'
+            report = TransactionPlanReport(inspection, settings.dbname, (
+                StatementPlan(1, "control", "SAVEPOINT"),
+                StatementPlan(2, "error", failure),
+                StatementPlan(3, "control", "RELEASE"),
+            ))
+
+            window._transaction_planned((text, settings, report))
+
+            summary = window.transaction_status.text()
+            self.assertIn("Получено планов 0/1.", summary)
+            self.assertIn("План команды №2", summary)
+            self.assertIn(failure, summary)
+            self.assertIn("42P01", window.transaction_table.item(1, 4).toolTip())
+        finally:
+            window.close()
+
     def test_transaction_planning_requires_confirmation_and_recovers_after_cancel(self):
         from PyQt6.QtWidgets import QMessageBox
         from pqo.transaction_inspection import inspect_transaction

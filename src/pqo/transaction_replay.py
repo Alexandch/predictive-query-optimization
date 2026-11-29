@@ -115,8 +115,11 @@ class ScratchDatabases:
     No FORCE, wildcard cleanup, template overwrite, connection termination or
     source DB access. Ambiguous CREATE outcomes are retained, never guessed away.
     """
-    def __init__(self, settings, recovery_directory=None):
+    def __init__(self, settings, recovery_directory=None, *, name_prefix=PREFIX):
+        if not NAME.fullmatch(name_prefix) or len(name_prefix) > 31:
+            raise ValueError('Недопустимый префикс временной БД.')
         self.settings = settings
+        self.name_prefix = name_prefix
         self.created = {}
         self.removed = set()
         self.manifest = None
@@ -138,7 +141,7 @@ class ScratchDatabases:
 
     def create(self, template, *, enabled, deadline, control):
         control.check()
-        name = PREFIX + uuid4().hex
+        name = self.name_prefix + uuid4().hex
         with psycopg.connect(**_kwargs(self.settings, 'postgres'), autocommit=True) as connection:
             if connection.execute('SELECT 1 FROM pg_catalog.pg_database WHERE datname=%s', (name,)).fetchone():
                 raise FileExistsError('Случайное имя копии уже занято; существующая БД не изменена.')
@@ -165,7 +168,7 @@ class ScratchDatabases:
         return name
 
     def remove(self, name):
-        if name not in self.created or not name.startswith(PREFIX):
+        if name not in self.created or not name.startswith(self.name_prefix):
             raise ValueError('Удаление БД, не созданной текущей пробой, запрещено.')
         if name in self.removed:
             return True

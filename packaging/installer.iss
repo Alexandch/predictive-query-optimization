@@ -1,5 +1,5 @@
 #define AppName "Predictive Query Optimization"
-#define AppVersion "0.8.60"
+#define AppVersion "0.8.61"
 #define AppPublisher "Alexandch"
 #define AppExeName "PredictiveQueryOptimization.exe"
 
@@ -7,6 +7,7 @@
 AppId={{8C346D60-073E-46AF-AEA5-F25365CD8C7D}
 AppName={#AppName}
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\PredictiveQueryOptimization
 DefaultGroupName={#AppName}

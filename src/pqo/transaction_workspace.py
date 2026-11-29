@@ -255,13 +255,18 @@ class TransactionWorkspaceMixin:
         self._last_transaction_mode = mode
         self._last_transaction_beside = beside
         self._transaction_workspace_tools()
+        if hasattr(self, "workflow_status"):
+            self._refresh_workflow()
 
     def _transaction_workspace_tools(self):
         index = self.transaction_views.currentIndex()
         report_only = self.transaction_workspace_mode.currentData() == "report"
-        self.transaction_index_tools.setVisible(not report_only and index in {0, 1})
+        advanced = getattr(self, "_advanced_mode", False)
+        self.transaction_index_tools.setVisible(
+            not report_only and (index == 1 or (index == 0 and advanced))
+        )
         self.transaction_trial_tools.setVisible(
-            not report_only and index in {1, 2, 3, 4} and getattr(self,'_advanced_mode',True)
+            not report_only and index in {1, 2, 3, 4} and advanced
         )
 
     def _transaction_workspace_section_changed(self, index):
@@ -295,3 +300,90 @@ class TransactionWorkspaceMixin:
             self.transaction_workspace_mode.setCurrentIndex(
                 self.transaction_workspace_mode.findData("report")
             )
+
+    def _run_transaction_guide_action(self):
+        action = self._transaction_guide_action
+        if action is not None and self._user_action_ready(database=False):
+            action()
+
+    def _refresh_transaction_guide(self, settings, lab, busy):
+        mode = self.transaction_workspace_mode.currentData()
+        selected = self.transaction_views.currentWidget()
+        self.transaction_edit_button.setVisible(mode in {"analysis", "report"})
+        self.transaction_edit_button.setEnabled(not busy)
+        self.transaction_load_button.setVisible(mode in {"sql", "split"} or self._advanced_mode)
+        self.transaction_inspect_button.setVisible(self._advanced_mode)
+        self.transaction_plan_button.setVisible(self._advanced_mode)
+        self.transaction_index_button.setVisible(self._advanced_mode)
+        self._transaction_workspace_tools()
+
+        if settings is None:
+            target = "Подключение не настроено"
+        elif lab:
+            target = f"Рабочая копия · {settings.dbname}  |  Эталон · {lab['stand']['reference_database']}"
+        else:
+            target = f"Выбранная БД · {settings.dbname} @ {settings.host}:{settings.port}"
+        self.transaction_guide_context.setText(target)
+        caption, action, hint = self._transaction_guide_step(settings, lab, selected)
+        if busy:
+            hint = "Выполняется проверка. Ход операции показан под рабочей областью."
+        self._transaction_guide_action = action
+        self.transaction_next_button.setText(caption or "")
+        self.transaction_next_button.setVisible(bool(caption) and not self._advanced_mode)
+        self.transaction_next_button.setEnabled(not busy and action is not None)
+        self.transaction_guide_hint.setText(hint)
+
+    def _transaction_guide_step(self, settings, lab, selected):
+        def open_section(widget):
+            self.transaction_views.setCurrentWidget(widget)
+            self._transaction_reveal_analysis()
+
+        if self.transaction_inspection is None:
+            action = self.transaction_inspect_button.click if self.transaction_editor.toPlainText().strip() else None
+            return "Разобрать транзакцию", action, "Вставьте SQL или откройте файл. Разбор выполняется локально."
+        if self._transaction_parameter_problem:
+            return None, None, self._transaction_parameter_problem
+        if self._transaction_parameter_slots and self._transaction_binding is None:
+            page = self.transaction_parameter_page
+            hint = "Укажите типы и значения параметров, затем примените их локально."
+            return (None, None, hint) if selected is page else (
+                "Заполнить параметры", lambda: open_section(page), hint
+            )
+        if settings is None:
+            return "Настроить подключение", self._workflow_open_settings, "Подключитесь к PostgreSQL, чтобы получить планы."
+        if self._transaction_auth_current():
+            return None, None, "Для получения планов введите пароль текущего подключения."
+        result_pages = tuple(page for report, page in (
+            (self.transaction_optimization_report, self.transaction_optimization_page),
+            (self.transaction_select_rewrite_report, self.transaction_select_rewrite_page),
+            (self.transaction_replay_report, self.transaction_replay_page),
+        ) if report is not None)
+        if selected in result_pages:
+            return None, None, "Сравните время до и после и проверьте результат сверки данных."
+        if selected is self.transaction_replay_page:
+            return None, None, "Проверьте эталон и запустите сравнение на одноразовых копиях."
+        if selected is self.transaction_select_rewrite_page or selected is self.transaction_optimization_page:
+            return None, None, "Подготовьте изменения и проверьте их влияние на всю транзакцию."
+        if result_pages:
+            return "Открыть результат", lambda: open_section(result_pages[0]), "Просмотрите замеры и итог сверки данных."
+        if self.transaction_plan_report is None:
+            return "Получить планы", self.transaction_plan_button.click, "PostgreSQL построит планы без выполнения команд."
+        if not any(plan.status == "planned" for plan in self.transaction_plan_report.statements):
+            return "Повторить получение планов", self.transaction_plan_button.click, "Откройте «Команды и планы», чтобы увидеть причины отказа."
+        if self.transaction_index_report is None:
+            return "Подобрать индексы", self.transaction_index_button.click, "По планам будут подобраны кандидаты для проверки на копиях."
+        if not any(item.status != "covered" for item in self.transaction_index_report.candidates):
+            return "Перейти к переписыванию", lambda: open_section(self.transaction_select_rewrite_page), (
+                "Новых индексных кандидатов нет. Можно проверить замену SQL."
+            )
+        count = len(self._replay_actions())
+        if not 1 <= count <= 2:
+            hint = f"Выберите 1–2 индекса флажками в первой колонке. Сейчас выбрано {count}."
+            return (None, None, hint) if selected is self.transaction_index_table else (
+                "Выбрать индексы", lambda: open_section(self.transaction_index_table), hint
+            )
+        if not lab and not self.transaction_replay_reference.text().strip():
+            return "Подготовить тестовый стенд", self._workflow_show_home, "Для замеров нужен отдельный эталон на тестовом сервере."
+        return "Сравнить на копиях", lambda: open_section(self.transaction_replay_page), (
+            "Будет сравниваться время всей транзакции с выбранными индексами и без них."
+        )

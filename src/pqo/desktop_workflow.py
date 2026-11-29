@@ -59,7 +59,7 @@ class DesktopWorkflowMixin:
         home = QWidget()
         layout = QVBoxLayout(home)
         layout.setSpacing(14)
-        title = QLabel("От подключения до проверенной оптимизации")
+        title = QLabel("Оптимизация PostgreSQL")
         title.setObjectName("pageTitle")
         top = QHBoxLayout()
         top.addWidget(title, 1)
@@ -70,7 +70,7 @@ class DesktopWorkflowMixin:
         top.addWidget(resume)
         layout.addLayout(top)
         subtitle = QLabel(
-            "Подготовьте тестовый стенд, проверьте отдельные запросы и сравните всю транзакцию на одинаковых данных."
+            "Посмотрите план запроса на подключённой БД или проверьте оптимизацию на тестовых копиях."
         )
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
@@ -102,17 +102,17 @@ class DesktopWorkflowMixin:
         first = card(
             1,
             "Подключите свою БД",
-            "Укажите сервер и базу, введите пароль и выберите схемы для проверки.",
+            "Выберите PostgreSQL и схемы для анализа. История хранится в отдельной служебной БД.",
             0,
             0,
         )
         self.workflow_connection_status = QLabel()
         self.workflow_connection_status.setWordWrap(True)
         first.addWidget(self.workflow_connection_status)
-        self.workflow_settings_button = QPushButton("Настроить подключение")
+        self.workflow_settings_button = QPushButton("Добавить или изменить подключение")
         # Settings are a QScrollArea; route by its actual child, not a tab number.
         self.workflow_settings_button.clicked.connect(self._workflow_open_settings)
-        self.workflow_connect_button = QPushButton("Проверить подключение и схемы")
+        self.workflow_connect_button = QPushButton("Подключиться и загрузить схемы")
         self.workflow_connect_button.clicked.connect(self._load_source_schemas)
         first.addWidget(self.workflow_settings_button)
         first.addWidget(self.workflow_connect_button)
@@ -120,7 +120,7 @@ class DesktopWorkflowMixin:
         second = card(
             2,
             "Подготовьте тестовый стенд",
-            "Рабочая копия — для запросов. Отдельный эталон сохраняет исходные данные для сравнения транзакций.",
+            "Рабочая копия нужна для замеров SQL. Из эталона создаются одинаковые копии для каждого прогона транзакции.",
             0,
             1,
         )
@@ -143,7 +143,6 @@ class DesktopWorkflowMixin:
         )
         second.addWidget(self.workflow_lab_details)
         self.workflow_copy_button = QPushButton("Создать тестовый стенд")
-        self.workflow_copy_button.setObjectName("primaryButton")
         self.workflow_copy_button.clicked.connect(self._workflow_create_copy)
         second.addWidget(self.workflow_copy_button)
         self.workflow_use_copy_button = QPushButton("Переключиться на рабочую копию")
@@ -172,8 +171,8 @@ class DesktopWorkflowMixin:
         second.addStretch()
         third = card(
             3,
-            "Проверьте отдельные запросы",
-            "Получите прогноз, проверьте индексы и сравните исходный SELECT с новым вариантом в рабочей копии.",
+            "Проанализируйте запрос",
+            "После подключения доступен прогноз по плану. Для проверки индексов и фактических замеров используйте рабочую копию.",
             1,
             0,
         )
@@ -184,7 +183,7 @@ class DesktopWorkflowMixin:
         fourth = card(
             4,
             "Сравните транзакцию целиком",
-            "Загрузите BEGIN … COMMIT/ROLLBACK. Индексы и замены SELECT проверяются вместе с записью на свежих копиях эталона.",
+            "Загрузите SQL, выберите изменения и сравните время и итоговые данные на копиях.",
             1,
             1,
         )
@@ -222,6 +221,9 @@ class DesktopWorkflowMixin:
         )
         self._build_workflow_transfers()
         self.transaction_views.currentChanged.connect(
+            lambda *_: self._refresh_workflow()
+        )
+        self.transaction_replay_reference.textChanged.connect(
             lambda *_: self._refresh_workflow()
         )
         self._refresh_workflow()
@@ -294,6 +296,7 @@ class DesktopWorkflowMixin:
             ),
             None,
         )
+        self.workflow_context.setTextFormat(Qt.TextFormat.PlainText)
         self.workflow_context.setText(
             f"Текущая база: {settings.host}:{settings.port}/{settings.dbname} · схемы: {', '.join(sorted(settings.allowed_schemas))}"
             if settings
@@ -358,8 +361,12 @@ class DesktopWorkflowMixin:
             self._workflow_copy_control is not None
             and not self._workflow_copy_control.cancelled.is_set()
         )
-        self.workflow_query_button.setEnabled(not busy and lab is not None)
+        connected = key in self._workflow_connected
+        self.workflow_query_button.setEnabled(not busy and (connected or lab is not None))
         self.workflow_transaction_button.setEnabled(not busy and lab is not None)
+        self.workflow_transaction_button.setToolTip(
+            "" if lab else "Создайте тестовый стенд для сравнения всей транзакции."
+        )
         self.workflow_result_button.setEnabled(
             not busy
             and bool(
@@ -388,11 +395,32 @@ class DesktopWorkflowMixin:
                 self.workflow_status.setText(
                     self._workflow_last_error
                     or (
-                        "Подключение готово. Следующий шаг — создать тестовый стенд."
-                        if key in self._workflow_connected
-                        else "Начните с подключения. Для копирования нужны pg_dump/pg_restore и право CREATEDB."
+                        "Следующий шаг — создайте тестовый стенд или откройте анализ для быстрого прогноза."
+                        if connected
+                        else "Начните с загрузки схем. Если сервера ещё нет в списке, добавьте подключение."
                     )
                 )
+        primary = (
+            self.workflow_transaction_button if lab else
+            self.workflow_use_copy_button if existing else
+            self.workflow_copy_button if connected else
+            self.workflow_connect_button if settings else self.workflow_settings_button
+        )
+        for button in (
+            self.workflow_settings_button, self.workflow_connect_button,
+            self.workflow_copy_button, self.workflow_use_copy_button,
+            self.workflow_transaction_button,
+        ):
+            name = "primaryButton" if button is primary else ""
+            if button.objectName() != name:
+                button.setObjectName(name)
+                button.style().unpolish(button)
+                button.style().polish(button)
+        self.analysis_database_target.setText(
+            f"{'Рабочая копия' if lab else 'Выбранная БД'}  ·  {settings.dbname} @ {settings.host}:{settings.port}"
+            if settings else "Выберите подключение в настройках."
+        )
+        self._refresh_transaction_guide(settings, lab, busy)
         if hasattr(self, "workflow_send_select_button"):
             self.workflow_send_select_button.setEnabled(
                 not busy and self.transaction_inspection is not None

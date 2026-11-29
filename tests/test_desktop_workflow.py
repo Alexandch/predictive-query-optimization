@@ -7,7 +7,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtWidgets import QApplication
 
 from pqo.desktop import MainWindow
@@ -62,8 +62,28 @@ class DesktopWorkflowTests(TestCase):
             w._database_settings().allowed_schemas, frozenset({"sales", "crm"})
         )
         self.assertTrue(w.workflow_copy_button.isEnabled())
-        self.assertFalse(w.workflow_query_button.isEnabled())
+        self.assertTrue(w.workflow_query_button.isEnabled())
+        self.assertFalse(w.workflow_transaction_button.isEnabled())
         self.assertIn("Следующий шаг", w.workflow_status.text())
+        w.source_schema_list.item(1).setCheckState(Qt.CheckState.Unchecked)
+        self.assertEqual(w._database_settings().allowed_schemas, frozenset({"sales"}))
+        self.assertTrue(w.workflow_copy_button.isEnabled())
+        self.assertTrue(w.workflow_query_button.isEnabled())
+
+    def test_guided_transaction_parameters_keep_the_original_sql(self):
+        w = self.window
+        w._workflow_open_transaction()
+        text = TEXT.replace("id=1 OR", "id=$1 OR")
+        w.transaction_editor.setPlainText(text)
+        self.assertEqual(w.transaction_next_button.text(), "Разобрать транзакцию")
+        with patch("psycopg.connect") as connect:
+            w._transaction_inspected((text, inspect_transaction(text)))
+            self.assertEqual(w.transaction_next_button.text(), "Заполнить параметры")
+            w.transaction_next_button.click()
+        connect.assert_not_called()
+        self.assertIs(w.transaction_views.currentWidget(), w.transaction_parameter_page)
+        self.assertIn("Укажите типы и значения", w.transaction_guide_hint.text())
+        self.assertEqual(w.transaction_editor.toPlainText(), text)
 
     def test_copy_registration_preserves_source_service_model_and_uses_baseline(self):
         w = self.window
