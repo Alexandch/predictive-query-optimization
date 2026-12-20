@@ -93,6 +93,7 @@ class TransactionReplay:
     request_digest: str = ''
     policy: MixedReplayPolicy | None = None
     recommendation: MixedRecommendation | None = None
+    phase_repetitions: int = 1
 
 
 def _kwargs(settings, database):
@@ -392,9 +393,12 @@ def _sample(settings, database, program, actions, series, phase, deadline, contr
         program.ending,initial_sequences,final_sequences,backend_resources)
 
 
-def assess_correctness(samples, series):
-    if len(samples) != 3 * series or [(item.series, item.phase) for item in samples] != [
-            (number, phase) for number in range(1, series + 1) for phase in ('A1', 'B', 'A2')]:
+def assess_correctness(samples, series, phase_repetitions=1):
+    if type(phase_repetitions) is not int or phase_repetitions not in (1, 5):
+        return False, False, False
+    if len(samples) != 3 * series * phase_repetitions or [(item.series, item.phase) for item in samples] != [
+            (number, phase) for number in range(1, series + 1)
+            for _ in range(phase_repetitions) for phase in ('A1', 'B', 'A2')]:
         return False, False, False
     if len({(item.transaction_options,item.ending) for item in samples}) != 1:
         return False, False, False

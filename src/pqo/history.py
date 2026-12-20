@@ -55,6 +55,14 @@ class HistoryRecord:
     index_recommendation_status: str | None = None
     target_context: dict | None = None
 
+    @property
+    def verified_index_step(self) -> HistorySequentialStep | None:
+        if self.sequential_analysis_id is not None and len(self.sequential_steps) == 1:
+            step = self.sequential_steps[0]
+            if step.used_by_postgresql and step.after_time_ms < step.before_time_ms:
+                return step
+        return None
+
 
 def load_analysis_history(
     settings: DatabaseSettings | None = None,
@@ -109,6 +117,16 @@ def load_analysis_history(
             """
             if sequential_history_ready
             else ""
+        )
+        recommendation_filter = (
+            """
+                AND (
+                    jsonb_array_length(sequential_steps.steps) IS DISTINCT FROM 1
+                    OR NOT (sequential_steps.steps->0->>'used_by_postgresql')::boolean
+                    OR ir.proposed_ddl = sequential_steps.steps->0->>'proposed_ddl'
+                )
+            """
+            if sequential_history_ready else ""
         )
         structural_feedback_column = (
             "structural_feedback.items" if structural_feedback_ready else "NULL"
@@ -176,15 +194,16 @@ def load_analysis_history(
                 ORDER BY mp.created_at DESC
                 LIMIT 1
             ) AS prediction ON true
+            {sequential_join}
             LEFT JOIN LATERAL (
                 SELECT ir.table_name, ir.index_columns, ir.estimated_improvement,
                        ir.id, ir.status
                 FROM pqo.index_recommendation AS ir
                 WHERE ir.query_run_id = qr.id
+                {recommendation_filter}
                 ORDER BY ir.created_at DESC, ir.id DESC
                 LIMIT 1
             ) AS recommendation ON true
-            {sequential_join}
             {structural_feedback_join}
             WHERE qr.source = 'application'
             ORDER BY {event_time} DESC

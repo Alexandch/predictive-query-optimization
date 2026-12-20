@@ -67,7 +67,7 @@ from .experiments import (
     promote_candidate_model,
 )
 from .history import check_database_connection, load_analysis_history, format_candidate_trial_history
-from .recommendation_status import set_index_recommendation_status
+from .recommendation_status import decide_verified_index, set_index_recommendation_status
 from .index_actions import IndexActionKind
 from .managed_indexes import (
     ManagedIndexDeployment,
@@ -971,7 +971,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.history_reject_index_button.clicked.connect(lambda: self._record_history_index_decision("rejected"))
         decisions.addWidget(self.history_accept_index_button)
         decisions.addWidget(self.history_reject_index_button)
-        self.history_index_decision_status = QLabel("Решение по кандидату не создаёт индекс и не подтверждает ускорение.")
+        self.history_index_decision_status = QLabel("Решение сохраняется в истории. Индексы применяются на вкладке «Анализ».")
         self.history_index_decision_status.setWordWrap(True)
         decisions.addWidget(self.history_index_decision_status, 1)
         layout.addLayout(decisions)
@@ -3037,9 +3037,11 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         row = self.history_table.currentRow()
         record = self.history_records[row] if 0 <= row < len(self.history_records) else None
         same_connection = self._history_settings_match(getattr(self, "_history_connection_settings", None))
-        available = (not busy and same_connection and record is not None
-                     and record.index_recommendation_id is not None
-                     and record.index_recommendation_status == "proposed")
+        pending = record is not None and (
+            record.index_recommendation_id is not None and record.index_recommendation_status == "proposed"
+            or record.index_recommendation_id is None and record.verified_index_step is not None
+        )
+        available = not busy and same_connection and pending
         self.history_accept_index_button.setEnabled(bool(available))
         self.history_reject_index_button.setEnabled(bool(available))
         self.history_refresh_button.setEnabled(not busy)
@@ -3053,19 +3055,26 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         record = self.history_records[self.history_table.currentRow()]
         settings = self._service_database_settings()
         self.history_index_decision_status.setText("Сохраняю решение через хранимую процедуру…")
-        worker = Worker(set_index_recommendation_status, record.index_recommendation_id,
-                        record.index_recommendation_status, decision, settings)
-        worker.signals.succeeded.connect(lambda update: self._history_index_decision_saved(update, settings))
+        if record.index_recommendation_id is None:
+            worker = Worker(decide_verified_index, record.sequential_analysis_id, decision, settings)
+        else:
+            worker = Worker(set_index_recommendation_status, record.index_recommendation_id,
+                            record.index_recommendation_status, decision, settings)
+        worker.signals.succeeded.connect(lambda update: self._history_index_decision_saved(update, settings, record))
         worker.signals.failed.connect(self._history_index_decision_failed)
         self._start_worker(worker)
 
-    def _history_index_decision_saved(self, update, settings) -> None:
+    def _history_index_decision_saved(self, update, settings, selected=None) -> None:
         if not self._history_settings_match(settings):
             self.history_index_decision_status.setText("Решение сохранено в прежнем подключении. Обновите историю текущей БД.")
             return
-        records = [replace(record, index_recommendation_status=update.status)
-                   if record.index_recommendation_id == update.recommendation_id else record
-                   for record in self.history_records]
+        records = [replace(record, index_recommendation_id=update.recommendation_id,
+                           index_recommendation_status=update.status)
+                   if record.index_recommendation_id == update.recommendation_id
+                   or (selected is not None and record.query_run_id == selected.query_run_id
+                       and record.verified_index_step is not None and selected.verified_index_step is not None
+                       and record.verified_index_step.proposed_ddl == selected.verified_index_step.proposed_ddl)
+                   else record for record in self.history_records]
         self._show_history(records)
         self.history_index_decision_status.setText(
             f"Решение по кандидату #{update.recommendation_id}: {update.status}. Индекс не создавался."

@@ -58,9 +58,11 @@ def parse_resources(document):
             or not isinstance(document[0].get('Plan'), dict)):
         raise ValueError('Не получен один JSON-план EXPLAIN ANALYZE.')
     root, payload = document[0]['Plan'], document[0]
-    rows = _integer(root.get('Actual Rows'))
     if type(root.get('Actual Loops')) is not int or root['Actual Loops'] != 1:
         raise ValueError('Для проверки числа выходных строк нужен один корневой цикл плана.')
+    # PostgreSQL 18 emits Actual Rows as a decimal, even for a single loop.
+    rows = root.get('Actual Rows')
+    rows = _integer(int(rows) if type(rows) is float and rows.is_integer() else rows)
     execution = payload.get('Execution Time')
     if execution is not None and (type(execution) not in (int, float) or not math.isfinite(execution) or execution < 0):
         raise ValueError('Некорректное время EXPLAIN ANALYZE.')

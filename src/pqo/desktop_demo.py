@@ -17,8 +17,8 @@ from typing import Callable
 from uuid import uuid4
 
 import psycopg
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtCore import QEvent, Qt, QTimer
+from PyQt6.QtGui import QFont, QFontDatabase, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QDialog, QLabel, QMessageBox, QPushButton,
     QScrollArea, QToolBar, QVBoxLayout,
@@ -29,23 +29,67 @@ from .app_paths import resource_root
 from .config import DatabaseSettings
 from .connections import ConnectionProfile, prepare_service_schema
 from .desktop_demo_console import WindowsConsoleInput
-from .desktop_demo_results import TransactionDemoResults, capture_transaction_result
+from .desktop_demo_results import TransactionDemoResults, capture_transaction_result, optimization_details
 from .transaction_replay import ScratchDatabases
 
 
 QUERY = """SELECT incoming_id, sku, warehouse_id, quantity
 FROM retail.incoming
-WHERE sku = 'item-40507'
-ORDER BY incoming_id"""
-REWRITE_QUERY = """SELECT q.warehouse_id, COUNT(*) AS row_count,
-       SUM(q.quantity) AS total_quantity
-FROM (
-    SELECT warehouse_id, quantity
+WHERE sku IN ('item-40507', 'item-40517', 'item-40527', 'item-40537', 'item-40547')
+ORDER BY sku, warehouse_id, incoming_id"""
+REWRITE_QUERY = """WITH regional_stock AS MATERIALIZED (
+    SELECT sku, warehouse_id, COUNT(*) AS deliveries, SUM(quantity) AS units
     FROM retail.incoming
-    ORDER BY quantity DESC, incoming_id
-) AS q
-GROUP BY q.warehouse_id
-ORDER BY q.warehouse_id"""
+    WHERE warehouse_id IN (8, 9)
+    GROUP BY sku, warehouse_id
+)
+SELECT primary_stock.sku,
+       primary_stock.deliveries + partner_stock.deliveries AS deliveries,
+       primary_stock.units AS primary_quantity,
+       partner_stock.units AS partner_quantity,
+       reserve.quantity AS reserve_quantity,
+       primary_stock.units + partner_stock.units + reserve.quantity AS total_quantity
+FROM regional_stock AS primary_stock
+JOIN regional_stock AS partner_stock ON partner_stock.sku = primary_stock.sku
+JOIN retail.incoming AS reserve ON reserve.sku = primary_stock.sku
+WHERE primary_stock.sku = 'item-40507'
+  AND primary_stock.warehouse_id = 8
+  AND partner_stock.warehouse_id = 9
+  AND reserve.warehouse_id = 10"""
+WAREHOUSE_REPORT = """SELECT receipts.warehouse_id, receipts.group_id,
+       COUNT(*) AS deliveries, SUM(receipts.quantity) AS units,
+       MIN(receipts.quantity) AS smallest, MAX(receipts.quantity) AS largest
+FROM (
+    SELECT i.incoming_id, i.warehouse_id, i.group_id, i.sku, i.quantity
+    FROM retail.incoming AS i
+    JOIN retail.categories AS c ON c.group_id = i.group_id
+    WHERE c.status = 'active'
+    ORDER BY i.quantity DESC, i.sku, i.incoming_id
+) AS receipts
+GROUP BY receipts.warehouse_id, receipts.group_id
+ORDER BY units DESC, receipts.warehouse_id, receipts.group_id"""
+STOCK_TRANSACTION = "retail-demo-stock-adjustment.sql"
+EXTEND_STOCK_DATA = """
+INSERT INTO retail.incoming (incoming_id, sku, warehouse_id, quantity, group_id)
+SELECT i, 'item-' || ((i - 1) % 50000 + 1),
+       (i + (i - 1) / 50000 % 4) % 10 + 1, (i + (i - 1) / 50000 * 7) % 100, i % 5 + 1
+FROM generate_series(50001, 300000) AS i;
+CREATE TABLE retail.recounts (
+    line_id integer PRIMARY KEY, sku text NOT NULL, warehouse_id integer NOT NULL,
+    quantity integer NOT NULL, group_id integer NOT NULL
+);
+INSERT INTO retail.recounts
+SELECT i.incoming_id, i.sku, i.warehouse_id, SUM(r.quantity), i.group_id
+FROM retail.incoming i
+JOIN retail.incoming r ON r.sku = i.sku AND r.warehouse_id = i.warehouse_id
+WHERE i.incoming_id BETWEEN 40501 AND 40600
+GROUP BY i.incoming_id;
+INSERT INTO retail.inventory (sku, warehouse_id, quantity)
+SELECT sku, warehouse_id, quantity FROM retail.recounts WHERE line_id <= 40550;
+ANALYZE retail.incoming;
+ANALYZE retail.recounts;
+ANALYZE retail.inventory;
+"""
 
 
 @dataclass(frozen=True)
@@ -55,6 +99,7 @@ class Stage:
     summary: Callable[[], str]
     worker: bool = True
     transaction_view: str | None = None
+    query_comparison: bool = False
 
 
 class DesktopDemo:
@@ -73,6 +118,9 @@ class DesktopDemo:
         self.prepared = None
         self.forecast_model = window.xgb_model_edit.text()
         self.records = []
+        self.query_outcomes = []
+        self.overview = None
+        self.started_at = datetime.now().astimezone().isoformat(timespec="seconds")
         self.dialog_error = ""
         self.running = None
         self.next_at = 0.0
@@ -129,6 +177,7 @@ class DesktopDemo:
 
     def _write_report(self):
         report = {
+            "started_at": self.started_at,
             "status": ("failed" if self.error else "completed") if self.finished else "running",
             "error": self.error,
             "stages": self.records,
@@ -360,18 +409,42 @@ class DesktopDemo:
         print(summary, flush=True)
         name = f"{len(self.records) + 1:02d}.png"
         record = {"title": stage.title, "result": summary, "screen": name}
-        if stage.transaction_view is not None:
+        if stage.transaction_view == "transaction_archive":
+            record["transaction"] = {"overview": self.overview}
+            self._transaction(self.transaction_archive)
+            self.transaction_archive.add_result(len(self.records) + 1, record)
+            self.transaction_archive.show_result(len(self.records) + 1)
+        elif stage.transaction_view is not None:
             view = getattr(self.window, stage.transaction_view)
             self._transaction(view)
             self.window._show_transaction_view(self.window.transaction_views.indexOf(view))
             record["transaction"] = capture_transaction_result(self.window, stage.transaction_view)
+            if stage.transaction_view == "transaction_optimization_page":
+                overview, series = optimization_details(self.window.transaction_optimization_report)
+                self.overview = overview
+                record["transaction"]["overview"] = overview
+                record["transaction"]["tables"].append(series)
+        elif stage.query_comparison:
+            w = self.window
+            comparison = w._rewrite_choice_plan
+            record["transaction"] = {
+                "tables": [],
+                "sql": [
+                    ("Исходный SELECT", w.verified_rewrite_original_sql or comparison.original_sql),
+                    ("Переписанный SELECT", w.verified_rewrite_sql or w.rewrite_editor.toPlainText()),
+                ],
+                "compare_sql": True,
+                "protocol": w.recommendation_text.toPlainText(),
+            }
         self.results.addItem(stage.title)
         self.results.setCurrentIndex(len(self.records))
+        # A newly inserted archive page needs its layout before the first capture.
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         if not self.window.grab().save(str(self.output / name)):
             self.results.removeItem(len(self.records))
             raise OSError(f"Не удалось сохранить экран {name}.")
         self.records.append(record)
-        if "transaction" in record:
+        if "transaction" in record and stage.transaction_view != "transaction_archive":
             self.transaction_archive.add_result(len(self.records), record)
         self.review.setEnabled(True)
         self._write_report()
@@ -461,6 +534,12 @@ class DesktopDemo:
         if not verified and self.error is None:
             self.error = "Удаление баз демонстрации не подтверждено."
         self.finished = True
+        if verified:
+            self.window._history_connection_settings = None
+            self.window._sync_history_decision_controls()
+            self.window.history_index_decision_status.setText(
+                "Служебная база демо удалена. Решение можно посмотреть среди результатов этапов."
+            )
         self._write_report()
         self._set_label(
             ("Завершено с ошибкой. " + self.error) if self.error
@@ -477,10 +556,8 @@ class DesktopDemo:
             return
         entries = [i for i, record in enumerate(self.records) if "transaction" in record]
         if entries:
-            preferred = next(
-                (i for i in entries if self.stages[i].transaction_view == "transaction_optimization_page"),
-                entries[-1],
-            )
+            preferred = next((i for i in reversed(entries)
+                              if "overview" in self.records[i]["transaction"]), entries[-1])
             self._show_result_index(preferred)
 
     def _start_setup(self):
@@ -508,6 +585,7 @@ class DesktopDemo:
             conn.execute("SET LOCAL statement_timeout = '60s'")
             conn.execute((resource_root() / "database/unseen/insert_select.sql").read_text(
                 encoding="utf-8-sig"), prepare=False)
+            conn.execute(EXTEND_STOCK_DATA, prepare=False)
         reference = self.scratch.create(source.dbname, enabled=True, deadline=deadline, control=control)
         service = replace(self.settings, dbname=self.scratch.create(
             "template0", enabled=True, deadline=deadline, control=control,
@@ -537,7 +615,8 @@ class DesktopDemo:
         w.persist_check.setChecked(True)
         w.rewrite_journal_check.setChecked(True)
         w._workflow_open_settings()
-        return "Созданы синтетический источник retail, отдельный эталон и служебная БД."
+        return ("Инвентаризация сети из 10 складов. 300 000 поступлений, 50 000 артикулов. "
+                "Созданы источник retail, эталон и отдельная база истории.")
 
     def _show(self, page):
         self.window._workflow_open_tab(self.window.tabs.indexOf(page))
@@ -547,6 +626,9 @@ class DesktopDemo:
         self._show(w.analysis_scroll)
         if w.sql_editor.toPlainText() != query:
             w.sql_editor.setPlainText(query)
+            for value in (w.predicted_value, w.cost_value, w.rows_value, w.node_value):
+                value.setText("—")
+                value.setToolTip("")
         self._click(button)
 
     def _transaction(self, view):
@@ -572,15 +654,14 @@ class DesktopDemo:
         row = next((
             i for i, entry in enumerate(report.candidates)
             if entry.status != "covered" and entry.action.table_name == "incoming"
-            and entry.action.key_columns == ("warehouse_id",)
-            and "quantity" in entry.action.include_columns
+            and entry.action.key_columns == ("sku",) and not entry.action.include_columns
         ), None)
         if row is None:
-            raise RuntimeError("Для примера транзакции не найден индекс по warehouse_id с INCLUDE quantity.")
+            raise RuntimeError("Для примера транзакции не найден индекс по артикулу sku.")
         w.transaction_index_table.item(row, 0).setCheckState(Qt.CheckState.Checked)
         w.transaction_index_table.selectRow(row)
         self._transaction(w.transaction_index_table)
-        return f"Кандидатов {len(report.candidates)}. Выбран индекс для retail.incoming по warehouse_id."
+        return f"Кандидатов {len(report.candidates)}. Выбран индекс retail.incoming(sku) для поиска остатков по артикулу."
 
     def _start_replay(self):
         w = self.window
@@ -592,7 +673,7 @@ class DesktopDemo:
     def _choose_transaction_rewrite(self):
         w = self.window
         row = next((i for i, option in enumerate(w._transaction_select_rewrite_options)
-                    if option.number is None), None)
+                    if option.rule_id == "whole-transaction"), None)
         if row is None:
             raise RuntimeError(w.transaction_select_rewrite_status.text())
         w.transaction_select_rewrite_choice.setCurrentIndex(row)
@@ -608,6 +689,7 @@ class DesktopDemo:
     def _start_optimization(self):
         w = self.window
         self._transaction(w.transaction_optimization_page)
+        w.transaction_optimization_repeat.setChecked(True)
         w.transaction_optimization_reference.setText(self.reference)
         w.transaction_optimization_confirm.setChecked(True)
         self._click(w.transaction_optimization_button, w.transaction_optimization_status)
@@ -615,9 +697,8 @@ class DesktopDemo:
     def _start_resources(self):
         w = self.window
         self._transaction(w.transaction_resource_page)
-        self._transaction_text("retail-resource-profile.sql")
-        w.resource_mode.setCurrentIndex(w.resource_mode.findData("original"))
-        w.resource_work_mem.setValue(64)
+        w.resource_mode.setCurrentIndex(w.resource_mode.findData("combined"))
+        w.resource_work_mem.setValue(0)
         w.resource_reference.setText(self.reference)
         w.resource_confirm.setChecked(True)
         self._click(w.resource_run_button, w.resource_status)
@@ -640,6 +721,8 @@ class DesktopDemo:
         w = self.window
         self._transaction(w.transaction_load_page)
         self._transaction_text("retail-concurrent-load.sql")
+        w.load_clients.setValue(8)
+        w.load_repetitions.setValue(10)
         w.load_reference.setText(self.reference)
         w.load_isolation.setCurrentIndex(w.load_isolation.findData("SERIALIZABLE"))
         w.load_confirm.setChecked(True)
@@ -654,7 +737,7 @@ class DesktopDemo:
     def _completed(self, report, status):
         report = self._require(report, status.text())
         if report.status != "completed" or not report.cleanup_verified:
-            raise RuntimeError(status.text())
+            raise RuntimeError(" ".join(report.reasons) or status.text())
         return status.text()
 
     def _prediction(self):
@@ -674,12 +757,64 @@ class DesktopDemo:
 
     def _rewrite(self):
         w = self.window
-        result = self._require(w._rewrite_choice_plan, w.recommendation_text.toPlainText())
-        equivalent = sum(item.equivalent is True for item in result.evaluations)
+        plan = self._require(w._rewrite_choice_plan, w.recommendation_text.toPlainText())
+        equivalent = sum(item.equivalent is True for item in plan.evaluations)
         if not equivalent:
             raise RuntimeError(w.recommendation_text.toPlainText())
+        name = ("Сводка по складам без сортировки внутри подзапроса"
+                if "regional_stock" not in plan.original_sql else "Сверка складов с NOT MATERIALIZED и индексом")
+        if plan.recommended:
+            item = plan.recommended
+            self.query_outcomes.append(
+                f"{name}   ·   {item.baseline_time_ms:.2f} → {item.rewritten_time_ms:.2f} мс. Строки совпали.")
+        else:
+            self.query_outcomes.append(f"{name}   ·   Ускорение не подтверждено.")
         w.analysis_scroll.ensureWidgetVisible(w.variant_status)
         return f"Вариантов с совпадающими результатами {equivalent}. " + w.variant_status.text()
+
+    def _select_verified_index_history(self):
+        w = self.window
+        plan = self._require(w.last_sequential_plan, w.recommendation_text.toPlainText())
+        for row, record in enumerate(w.history_records):
+            if record.sequential_analysis_id == plan.sequential_analysis_id and record.verified_index_step:
+                w.history_table.selectRow(row)
+                return record
+        raise RuntimeError("В истории демо не найден проверенный индекс.")
+
+    def _accept_demo_index(self):
+        record = self._select_verified_index_history()
+        if record.index_recommendation_status != "accepted":
+            self._click(self.window.history_accept_index_button)
+
+    def _accepted_demo_index(self):
+        record = self._select_verified_index_history()
+        if record.index_recommendation_status != "accepted":
+            raise RuntimeError(self.window.history_index_decision_status.text())
+        return "Проверенный кандидат принят в истории. Следующий этап создаст индекс в демонстрационной БД."
+
+    def _apply_demo_index(self):
+        w = self.window
+        self._show(w.analysis_scroll)
+        self._click(w.apply_indexes_button, w.index_management_status)
+
+    def _applied_demo_index(self):
+        w = self.window
+        deployment = self._require(w.managed_index_deployment, w.index_management_status.text())
+        self.query_outcomes.append(
+            f"Поиск пяти артикулов с индексом   ·   {deployment.baseline_time_ms:.2f} → "
+            f"{deployment.indexed_time_ms:.2f} мс. Контроль после создания индекса.")
+        w.analysis_scroll.ensureWidgetVisible(w.index_management_status)
+        return w.index_management_status.text()
+
+    def _applied_demo_rewrite(self):
+        w = self.window
+        if w.sql_editor.toPlainText().strip() != w.applied_rewrite_sql or not w.managed_index_deployment:
+            raise RuntimeError(w.rewrite_management_status.text())
+        if not w.rollback_rewrite_button.isEnabled() or w.rewrite_measurement_operation is not None:
+            raise RuntimeError(w.rewrite_management_status.text())
+        w.analysis_scroll.ensureWidgetVisible(w.rewrite_management_status)
+        return (f"С активным индексом переписывание изменило медиану с {w.verified_rewrite_baseline_ms:.2f} "
+                f"до {w.verified_rewrite_candidate_ms:.2f} мс. {w.rewrite_management_status.text()}")
 
     def _plans(self):
         w = self.window
@@ -699,9 +834,59 @@ class DesktopDemo:
     def _optimization(self):
         w = self.window
         report = self._require(w.transaction_optimization_report, w.transaction_optimization_status.text())
+        summary = self._completed(report, w.transaction_optimization_status)
         if not report.comparable or len(report.variants) != 3:
             raise RuntimeError(w.transaction_optimization_status.text())
-        return self._completed(report, w.transaction_optimization_status)
+        sample = report.observations[0].sample
+        counts = {c.number: c.row_count for c in sample.commands}
+        before = {s.table: s.rows for s in sample.initial_state}
+        after = {s.table: s.rows for s in sample.final_state}
+        added = after["retail.inventory"] - before["retail.inventory"]
+        self.stock_result = (
+            f"Из 100 позиций скорректировано {counts[1]}. Повторная правка {counts[3]} строк отменена "
+            f"через SAVEPOINT. В остатках добавлено {added} строк, обновлено {counts[6] - added}.")
+        self.decision = summary
+        if report.best_variant is None:
+            return summary
+        winner = next(variant for variant in report.variants if variant.kind == report.best_variant)
+        metric = winner.measurement.recommendation.summary[0]
+        self.decision = (f"{summary} По парным замерам {metric.baseline_ms:.2f} → {metric.indexed_ms:.2f} мс "
+                         f"({metric.gain_ratio:.1%} экономии времени).")
+        return self.decision
+
+    def _resources(self):
+        w = self.window
+        report = w.transaction_resource_report
+        summary = self._completed(report, w.resource_status)
+        before, after = report.variants
+        def traffic(sample):
+            blocks = sample.profile.counters["temp_written_blocks"]
+            return "—" if blocks is None else f"{blocks * sample.profile.block_size / 1024**2:.2f}"
+        self.resource_result = (
+            f"Запись во временные файлы по планам   ·   {traffic(before)} → {traffic(after)} МиБ. "
+            f"Одинаковый work_mem {report.work_mem_kb} КиБ.")
+        a, b = before.control.backend_resources, after.control.backend_resources
+        if a and b:
+            self.resource_result += f" CPU процесса PostgreSQL {a.cpu_ms:.1f} → {b.cpu_ms:.1f} мс."
+        return f"{summary} {self.resource_result}"
+
+    def _load(self):
+        w = self.window
+        report = w.transaction_load_report
+        summary = self._completed(report, w.load_status)
+        self.load_result = (f"{report.options.clients} клиентов по {report.options.repetitions} транзакций   ·   "
+                            + "   ·   ".join(f"{p.isolation}  {p.committed}/{len(p.attempts)} COMMIT"
+                                             for p in report.phases))
+        return f"{summary} {self.load_result}"
+
+    def _summary(self):
+        self.overview = dict(self.overview, sections=[
+            ("Инвентаризация   ·   300 000 поступлений на 10 складах", [self.stock_result]),
+            ("Отдельные запросы", self.query_outcomes),
+            ("Ресурсы исходной транзакции и варианта с обоими изменениями", [self.resource_result]),
+            ("Конкурентное обновление одной позиции", [self.lock_result, self.load_result]),
+        ])
+        return self.decision
 
     def _concurrency(self):
         w = self.window
@@ -710,7 +895,10 @@ class DesktopDemo:
             raise RuntimeError("Блокировка между сессиями не наблюдалась.")
         w.concurrency_view.setCurrentIndex(w.concurrency_view.findData("result"))
         w.concurrency_results.setCurrentWidget(w.concurrency_locks)
-        return text
+        lock = w.transaction_concurrency_report.locks[0]
+        self.lock_result = (f"Сессия {lock.session} ожидала освобождения блокировки {lock.event}. "
+                            f"Блокирующая сессия — {', '.join(lock.blockers)}.")
+        return f"{text} {self.lock_result}"
 
     def _history(self):
         w = self.window
@@ -740,14 +928,34 @@ class DesktopDemo:
 
     def _stages(self):
         w = self.window
+
+        def history():
+            w._workflow_open_tab(2)
+            self._click(w.history_refresh_button)
+
+        def verified_history():
+            self._select_verified_index_history()
+            return "Проверенный индекс открыт в истории. Здесь можно принять или отклонить кандидат."
+
+        def rolled_back_index():
+            if w.managed_index_deployment is not None:
+                raise RuntimeError(w.index_management_status.text())
+            return w.index_management_status.text()
+
         yield Stage("Подключения и стенд", self._start_setup, self._configure)
         yield Stage("Быстрый ML-прогноз", lambda: self._analysis(QUERY, w.analyze_button), self._prediction)
         yield Stage("Глубокий анализ индексов", lambda: self._analysis(QUERY, w.deep_analyze_button), self._indexes)
-        yield Stage("Переписывание SELECT", lambda: self._analysis(REWRITE_QUERY, w.rewrite_analyze_button), self._rewrite)
+        yield Stage("Проверенный индекс в истории", history, verified_history)
+        yield Stage("Принять индексный кандидат", self._accept_demo_index, self._accepted_demo_index, worker=False)
+        yield Stage("Создать индекс в демо-БД", self._apply_demo_index, self._applied_demo_index)
+        yield Stage("Проверить переписывание SELECT с индексом", lambda: self._analysis(REWRITE_QUERY, w.rewrite_analyze_button), self._rewrite)
+        yield Stage("Применить новый SQL и измерить", lambda: self._click(w.apply_rewrite_button),
+                    self._applied_demo_rewrite, query_comparison=True)
+        yield Stage("Откатить демонстрационный индекс", lambda: self._click(w.rollback_indexes_button), rolled_back_index)
 
         def inspect():
             self._transaction(w.transaction_table)
-            self._transaction_text("retail-cte-savepoints.sql")
+            self._transaction_text(STOCK_TRANSACTION)
             self._click(w.transaction_inspect_button)
 
         def inspection():
@@ -758,31 +966,30 @@ class DesktopDemo:
             self._transaction(w.transaction_select_rewrite_page)
             self._click(w.transaction_select_rewrite_generate)
 
-        def history():
-            w._workflow_open_tab(2)
-            self._click(w.history_refresh_button)
-
-        yield Stage("Разбор транзакции", inspect, inspection, transaction_view="transaction_table")
+        yield Stage("Инвентаризация партии из 100 позиций", inspect, inspection, transaction_view="transaction_table")
         yield Stage("Оценочные планы", self._start_plans, self._plans, transaction_view="transaction_table")
         yield Stage("Общие индексные кандидаты", lambda: self._click(w.transaction_index_button), self._index_candidate,
                     transaction_view="transaction_index_table")
-        yield Stage("Выполнение A1/B/A2 на копиях", self._start_replay,
+        yield Stage("Проба индекса без изменения SQL", self._start_replay,
                     lambda: self._completed(w.transaction_replay_report, w.transaction_replay_status),
                     transaction_view="transaction_replay_page")
         yield Stage("Подготовка варианта транзакции", prepare_transaction_rewrite, self._choose_transaction_rewrite,
                     transaction_view="transaction_select_rewrite_page")
-        yield Stage("Сверка переписанной транзакции", self._start_rewrite_replay, self._rewrite_replay,
+        yield Stage("Проба нового SQL без индекса", self._start_rewrite_replay, self._rewrite_replay,
                     transaction_view="transaction_select_rewrite_page")
-        yield Stage("Индексы и SQL вместе", self._start_optimization, self._optimization,
+        yield Stage("Индекс и SQL вместе · 2 серии по 5 повторов", self._start_optimization, self._optimization,
                     transaction_view="transaction_optimization_page")
-        yield Stage("Профиль ресурсов", self._start_resources,
-                    lambda: self._completed(w.transaction_resource_report, w.resource_status),
+        yield Stage("Ресурсы до и после двух изменений", self._start_resources,
+                    self._resources,
                     transaction_view="transaction_resource_page")
         yield Stage("Две сессии и блокировки", self._start_concurrency, self._concurrency,
                     transaction_view="transaction_concurrency_page")
         yield Stage("Нагрузка и уровни изоляции", self._start_load,
-                    lambda: self._completed(w.transaction_load_report, w.load_status),
+                    self._load,
                     transaction_view="transaction_load_page")
+        yield Stage("Сводка по складам без лишней сортировки",
+                    lambda: self._analysis(WAREHOUSE_REPORT, w.rewrite_analyze_button), self._rewrite,
+                    query_comparison=True)
         yield Stage("История", history, self._history)
 
         def experiments():
@@ -803,25 +1010,60 @@ class DesktopDemo:
         else:
             yield Stage("Обучение моделей", self._show_training,
                         lambda: "Показаны параметры обучения XGBoost и DQN.", worker=False)
+        yield Stage("Итоги демонстрации", lambda: None, self._summary, worker=False,
+                    transaction_view="transaction_archive")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Сквозная демонстрация приложения на локальном PostgreSQL.")
-    parser.add_argument("--interval", type=float, default=2.5, help="Пауза между экранами в секундах.")
+    parser.add_argument("--interval", type=float, help="Пауза в секундах. Прогон — 2,5, просмотр — 7.")
     parser.add_argument("--step", action="store_true", help="Останавливаться после каждого этапа.")
     parser.add_argument("--train", action="store_true", help="Обучить отдельного кандидата XGBoost в конце.")
     parser.add_argument("--output", type=Path, help="Новый каталог для экранов и отчёта.")
     parser.add_argument("--exit-on-finish", action="store_true", help="Закрыть окно после отчёта.")
+    server = parser.add_mutually_exclusive_group()
+    server.add_argument("--isolated", action="store_true", help="Временный PostgreSQL (по умолчанию).")
+    server.add_argument("--existing-server", action="store_true",
+                        help="Использовать настроенный локальный тестовый сервер с правом CREATEDB.")
+    parser.add_argument("--review", nargs="?", const="", metavar="КАТАЛОГ",
+                        help="Открыть указанный или последний завершённый прогон без подключения к БД.")
+    parser.add_argument("--play", action="store_true", help="Автоматически листать сохранённый прогон.")
     args = parser.parse_args(argv)
-    settings = DatabaseSettings.from_env()
-    if settings.host.lower() not in {"localhost", "127.0.0.1", "::1"}:
-        parser.error("Для демонстрации нужен локальный тестовый PostgreSQL.")
+    if args.play and args.review is None:
+        parser.error("--play работает только с --review.")
+    if args.interval is None:
+        args.interval = 7 if args.review is not None else 2.5
     if not 0 <= args.interval <= 60:
         parser.error("Интервал должен быть от 0 до 60 секунд.")
     if args.step and args.exit_on_finish:
         parser.error("--step и --exit-on-finish нельзя совмещать.")
     if not args.exit_on_finish and os.environ.get("QT_QPA_PLATFORM", "").lower() in {"offscreen", "minimal"}:
         os.environ.pop("QT_QPA_PLATFORM")
+    if args.review is not None:
+        if args.step or args.train or args.output or args.exit_on_finish or args.existing_server or args.isolated:
+            parser.error("В режиме просмотра доступны только сохранённые результаты.")
+        from .desktop_demo_results import open_report, review_window
+
+        try:
+            folder, report = open_report(resource_root() / "artifacts" / "demo", args.review)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        app = QApplication([])
+        window = review_window(folder, report, play=args.play, interval=max(0.5, args.interval))
+        window.showMaximized()
+        return app.exec()
+    if not args.existing_server:
+        from .demo_postgres import local_postgres
+
+        with local_postgres() as settings:
+            return _run(args, parser, settings)
+    settings = DatabaseSettings.from_env()
+    if settings.host.lower() not in {"localhost", "127.0.0.1", "::1"}:
+        parser.error("Для демонстрации нужен локальный тестовый PostgreSQL.")
+    return _run(args, parser, settings)
+
+
+def _run(args, parser, settings):
     defaults = DatabaseSettings()
     settings = replace(settings, connect_timeout=defaults.connect_timeout, statement_timeout_ms=defaults.statement_timeout_ms)
     name = datetime.now().strftime("%Y-%m-%d_%H%M%S") + "_" + uuid4().hex[:6]
@@ -836,6 +1078,12 @@ def main(argv=None):
     from .desktop import MainWindow, Worker
 
     app = QApplication([])
+    if os.name == "nt" and app.platformName() == "offscreen" and not QFontDatabase.families():
+        # Qt's offscreen Windows plugin does not enumerate installed system fonts.
+        fonts = Path(os.environ["SystemRoot"]) / "Fonts"
+        for name in ("segoeui.ttf", "segoeuib.ttf", "consola.ttf", "cascadiamono.ttf"):
+            QFontDatabase.addApplicationFont(str(fonts / name))
+        app.setFont(QFont("Segoe UI", 10))
     app.setApplicationName("Predictive Query Optimization")
     app.setOrganizationName("PQO")
     window = MainWindow()

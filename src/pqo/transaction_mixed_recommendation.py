@@ -104,7 +104,8 @@ def _evidence_problem(report, mode):
         return 'Некорректное число серий.'
     if (report.status != 'completed' or not report.correctness_verified or not report.cleanup_verified
             or not all((report.initial_states_equal,report.results_equal,report.final_states_equal))
-            or report.leftover_databases or not all(assess_correctness(report.samples, report.requested_series))):
+            or report.leftover_databases or not all(assess_correctness(
+                report.samples, report.requested_series, report.phase_repetitions))):
         return 'Полное выполнение, равенство результатов/данных и удаление копий не подтверждены.'
     samples = report.samples
     if (not samples or type(report.requested_series) is not int or not 1 <= report.requested_series <= 3
@@ -154,6 +155,13 @@ def _digest(value):
     return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
 
 
+def phase_medians(report, series_number):
+    """Reduce only repetitions of the same phase within one verified series."""
+    group = [s for s in report.samples if s.series == series_number]
+    return tuple(tuple(median(values) for values in zip(*map(_values, group[i::3])))
+                 for i in range(3))
+
+
 def assess_mixed_replay(report, policy, *, expected_request_digest, mode='indexes'):
     """Do not pool away a failed series, DML regression or baseline drift.
 
@@ -175,19 +183,18 @@ def assess_mixed_replay(report, policy, *, expected_request_digest, mode='indexe
     labels = ('Транзакция BEGIN–'+samples[0].ending.upper(), 'SELECT суммарно', 'DML суммарно',
         *(f'Команда {item.number} {item.kind.upper()}' for item in samples[0].commands))
     series, baselines, indexed = [], [], []
-    for offset in range(0, len(samples), 3):
-        a1, b, a2 = samples[offset:offset+3]
-        first, last, middle = _values(a1), _values(a2), _values(b)
+    for number in range(1, report.requested_series + 1):
+        first, middle, last = phase_medians(report, number)
         baseline = tuple((x+y)/2 for x,y in zip(first,last))
         baselines.append(baseline)
         indexed.append(middle)
         metrics = tuple(MixedMetric(label,base,after) for label,base,after in zip(labels,baseline,middle))
-        drift = tuple(f'Серия {a1.series}, {label}: дрейф A1/A2.' for label,x,y in zip(labels,first,last)
+        drift = tuple(f'Серия {number}, {label}: дрейф A1/A2.' for label,x,y in zip(labels,first,last)
             if _exceeds(min(x,y),max(x,y),policy.drift_ms,policy.drift_ratio))
-        regression = tuple(f'Серия {a1.series}, {metric.label}: замедление {(-metric.gain_ms):.3f} мс / {(-metric.gain_ratio)*100:.1f}%.'
+        regression = tuple(f'Серия {number}, {metric.label}: замедление {(-metric.gain_ms):.3f} мс / {(-metric.gain_ratio)*100:.1f}%.'
             for metric in metrics[1:] if _exceeds(metric.baseline_ms,metric.indexed_ms,policy.regression_ms,policy.regression_ratio))
         gain = metrics[0].gain_ms > 0 and metrics[0].gain_ms >= policy.minimum_gain_ms and metrics[0].gain_ratio >= policy.minimum_gain_ratio
-        series.append(MixedSeries(a1.series, metrics, gain, regression, drift))
+        series.append(MixedSeries(number, metrics, gain, regression, drift))
     summary = tuple(MixedMetric(label,median(row[index] for row in baselines),median(row[index] for row in indexed)) for index,label in enumerate(labels))
     reasons = [reason for item in series for reason in item.drift_reasons]
     for name, values in (('исходных',baselines),('индексных',indexed)):

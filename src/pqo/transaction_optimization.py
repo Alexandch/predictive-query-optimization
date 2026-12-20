@@ -80,7 +80,7 @@ class TransactionOptimization:
 
 
 def optimization_request_digest(
-    text, settings, reference, number, variant_sql, actions, series, policy
+    text, settings, reference, number, variant_sql, actions, series, policy, phase_repetitions=1
 ):
     # Guard and normalize before recording provenance; never retain raw SQL or passwords.
     prepared = prepare_select_replacement(text, settings, number, variant_sql)
@@ -94,6 +94,7 @@ def optimization_request_digest(
         [asdict(x) for x in actions],
         series,
         asdict(policy),
+        phase_repetitions,
     )
     return sha256(
         json.dumps(payload, sort_keys=True, ensure_ascii=True).encode()
@@ -173,6 +174,7 @@ def run_transaction_optimization(
     actions,
     *,
     series=2,
+    phase_repetitions=1,
     test_copy_confirmed=False,
     disposable_databases_confirmed=False,
     policy=None,
@@ -188,6 +190,8 @@ def run_transaction_optimization(
         raise ValueError(
             "Допускается 1–3 серии; для итоговой рекомендации нужны минимум две."
         )
+    if type(phase_repetitions) is not int or phase_repetitions not in (1, 5):
+        raise ValueError("Для каждой фазы задайте один или пять прогонов.")
     policy = policy if policy is not None else MixedReplayPolicy()
     if not isinstance(policy, MixedReplayPolicy):
         raise ValueError("Нужна пороговая политика, зафиксированная до запуска.")
@@ -207,7 +211,7 @@ def run_transaction_optimization(
             "Отметьте 1–2 разных CREATE-кандидата таблиц текущей транзакции."
         )
     digest = optimization_request_digest(
-        text, settings, reference, number, variant_sql, actions, series, policy
+        text, settings, reference, number, variant_sql, actions, series, policy, phase_repetitions
     )
     scratch = ScratchDatabases(settings, recovery_directory)
     observations, reasons = [], []
@@ -245,9 +249,11 @@ def run_transaction_optimization(
             reference, enabled=False, deadline=deadline, control=control
         )
 
+        total = 7 * series * phase_repetitions
+
         def measure(kind, iteration):
             control.report(
-                f"Серия {iteration}: {TITLES[kind]}; новая копия общего снимка…"
+                f"Прогон {len(observations) + 1} из {total}  ·  Серия {iteration}  ·  {TITLES[kind]}"
             )
             database = scratch.create(
                 seed, enabled=True, deadline=deadline, control=control
@@ -272,14 +278,16 @@ def run_transaction_optimization(
             return sample
 
         for iteration in range(1, series + 1):
-            before = measure("original", iteration)
-            for kind in ORDERS[iteration - 1]:
-                middle = measure(kind, iteration)
-                after = measure("original", iteration)
-                pairs[kind].extend(
-                    (replace(before, phase="A1"), middle, replace(after, phase="A2"))
-                )
-                before = after
+            # Repeat the entire interleaved schedule, always on fresh clones.
+            for _ in range(phase_repetitions):
+                before = measure("original", iteration)
+                for kind in ORDERS[iteration - 1]:
+                    middle = measure(kind, iteration)
+                    after = measure("original", iteration)
+                    pairs[kind].extend(
+                        (replace(before, phase="A1"), middle, replace(after, phase="A2"))
+                    )
+                    before = after
         control.check()
         status = "completed"
     except AnalysisCancelled:
@@ -320,6 +328,7 @@ def run_transaction_optimization(
     expected_order = tuple(
         k
         for i in range(series)
+        for _ in range(phase_repetitions)
         for k in ("original", *(x for kind in ORDERS[i] for x in (kind, "original")))
     )
     comparable = (
@@ -327,13 +336,13 @@ def run_transaction_optimization(
         and cleanup
         and len(initial) == len(baseline_outputs) == len(baseline_final) == 1
         and tuple(x.variant for x in observations) == expected_order
-        and len(scratch.created) == 1 + 7 * series
-        and len({x.sample.database for x in observations}) == 7 * series
+        and len(scratch.created) == 1 + 7 * series * phase_repetitions
+        and len({x.sample.database for x in observations}) == 7 * series * phase_repetitions
     )
     reports = []
     for kind in VARIANTS:
         samples = tuple(pairs[kind])
-        a, r, f = assess_correctness(samples, series)
+        a, r, f = assess_correctness(samples, series, phase_repetitions)
         variant_digest = sha256((digest + ":" + kind).encode()).hexdigest()
         report = TransactionReplay(
             status,
@@ -352,6 +361,7 @@ def run_transaction_optimization(
             str(scratch.manifest) if scratch.manifest else None,
             variant_digest,
             policy,
+            phase_repetitions=phase_repetitions,
         )
         report = replace(
             report,

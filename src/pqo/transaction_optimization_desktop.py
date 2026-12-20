@@ -113,12 +113,18 @@ class TransactionOptimizationTabMixin:
         row.addWidget(self.transaction_optimization_gain_percent)
         row.addStretch()
         options_body.addLayout(row)
+        self.transaction_optimization_repeat = QCheckBox(
+            "По пять прогонов каждой фазы на новых копиях. Сравнить медианы."
+        )
+        options_body.addWidget(self.transaction_optimization_repeat)
         options_body.addWidget(
             collapsible_notice(
                 "Как формируется итог",
                 "Отметьте 1–2 индекса и подготовьте одну замену SELECT. Используется один закрытый снимок: "
                 "новая копия на каждый прогон, исходные прогоны чередуются с вариантами. "
-                "При двух сериях создаётся 15 одноразовых БД последовательно; общий бюджет 10 минут, CREATE/DROP до 30 секунд. "
+                "При двух сериях создаётся 15 одноразовых БД, с повторами — 71. Общий бюджет 10 минут. "
+                "При повторах сравниваются медианы каждой фазы A1, B и A2 в пределах серии. "
+                "Данные и результаты сверяются во всех прогонах. "
                 "Сверяются все результаты SELECT/RETURNING, итоговые строки, последовательности и режимы транзакции. "
                 "Минимум две полные стабильные серии, отсутствие существенной регрессии любой команды и бюджет индексов до 64 МиБ. "
                 "Близкие результаты дают несколько допустимых вариантов без единственного победителя. "
@@ -180,6 +186,7 @@ class TransactionOptimizationTabMixin:
         for signal in (
             self.transaction_optimization_reference.textChanged,
             self.transaction_optimization_series.valueChanged,
+            self.transaction_optimization_repeat.toggled,
             self.transaction_optimization_gain_ms.valueChanged,
             self.transaction_optimization_gain_percent.valueChanged,
             self.transaction_optimization_confirm.toggled,
@@ -207,6 +214,7 @@ class TransactionOptimizationTabMixin:
             self.transaction_optimization_reference.text().strip(),
             self.transaction_optimization_series.value(),
             self._optimization_policy(),
+            5 if self.transaction_optimization_repeat.isChecked() else 1,
         )
 
     def _clear_transaction_optimization(self, *_):
@@ -262,6 +270,7 @@ class TransactionOptimizationTabMixin:
         for field in (
             self.transaction_optimization_reference,
             self.transaction_optimization_series,
+            self.transaction_optimization_repeat,
             self.transaction_optimization_gain_ms,
             self.transaction_optimization_gain_percent,
             self.transaction_optimization_confirm,
@@ -281,7 +290,7 @@ class TransactionOptimizationTabMixin:
                     "Подтвердите выполнение на одноразовых копиях эталона."
                 )
             current = self._optimization_snapshot()
-            snapshot, number, variant, actions, reference, series, policy = current
+            snapshot, number, variant, actions, reference, series, policy, repetitions = current
             if not 1 <= len(actions) <= 2:
                 raise ValueError("Отметьте 1–2 индекса в списке кандидатов.")
             from .transaction_replay import validate_reference
@@ -295,7 +304,7 @@ class TransactionOptimizationTabMixin:
                 self,
                 "Сравнение всей транзакции на тестовых копиях",
                 f"Сервер: {snapshot[2].host}:{snapshot[2].port}\nЭталон: {reference}\n"
-                f"Четыре варианта; до {1 + 7 * series} новых одноразовых БД. "
+                f"Четыре варианта, до {1 + 7 * series * repetitions} новых одноразовых БД. "
                 f"Общий выигрыш ≥ {policy.minimum_gain_ms:g} мс и {policy.minimum_gain_ratio:.0%}. "
                 "Транзакция с записью будет выполнена на свежих копиях. Продолжить?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -321,6 +330,7 @@ class TransactionOptimizationTabMixin:
                     variant,
                     actions,
                     series=series,
+                    phase_repetitions=repetitions,
                     policy=policy,
                     control=control,
                     test_copy_confirmed=True,
@@ -344,7 +354,7 @@ class TransactionOptimizationTabMixin:
         self._transaction_control = None
         self._transaction_optimization_active = False
         try:
-            snapshot, number, variant, actions, reference, series, policy = (
+            snapshot, number, variant, actions, reference, series, policy, repetitions = (
                 self._optimization_snapshot()
             )
             valid = (
@@ -359,6 +369,7 @@ class TransactionOptimizationTabMixin:
                     actions,
                     series,
                     policy,
+                    repetitions,
                 )
                 and report.policy == policy
                 and (
@@ -461,6 +472,7 @@ class TransactionOptimizationTabMixin:
                     measured = variants[kind]
                     decision = measured.recommendation
                     if decision.summary:
+                        values[1:4] = [f"{m.indexed_ms:.2f}" for m in decision.summary[:3]]
                         values[4] = f"{decision.summary[0].gain_ratio * 100:+.1f}"
                     values[5] = (
                         f"{max(max(s.index_size_bytes, s.index_final_size_bytes) for s in samples) / 1024**2:.2f}"

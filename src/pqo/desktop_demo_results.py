@@ -1,14 +1,170 @@
-"""Read-only transaction results, independent of the live SQL editor."""
+"""Read-only demonstration results, independent of the live SQL editor."""
 
-from PyQt6.QtCore import QSignalBlocker, Qt
-from PyQt6.QtGui import QFont
+import json
+from pathlib import Path
+
+from PyQt6.QtCore import QSignalBlocker, Qt, QTimer
+from PyQt6.QtGui import QFont, QPixmap
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QGroupBox, QHeaderView, QLabel,
-    QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem,
+    QAbstractItemView, QComboBox, QGridLayout, QGroupBox, QHeaderView, QLabel,
+    QHBoxLayout, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
+    QSplitter, QTableWidget, QTableWidgetItem,
     QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .sql_diff_view import SQLDiffView
+from .transaction_mixed_recommendation import phase_medians
+from .transaction_optimization import TITLES
+
+
+def optimization_details(report):
+    """Keep the original verdict and its paired controls, even for an inconclusive trial."""
+    overview = {
+        "decision": report.decision, "winner": report.best_variant,
+        "eligible": list(report.eligible_variants), "series": report.requested_series,
+        "repetitions": report.variants[0].measurement.phase_repetitions,
+        "original_ms": report.original_time_ms, "runs": len(report.observations),
+        "variants": [], "minimum_ms": report.policy.minimum_gain_ms,
+        "minimum_ratio": report.policy.minimum_gain_ratio,
+    }
+    rows = []
+    for variant in report.variants:
+        measurement = variant.measurement
+        rec = measurement.recommendation
+        metric = rec.summary[0] if rec.summary else None
+        overview["variants"].append({
+            "kind": variant.kind, "status": rec.status, "reasons": list(rec.reasons),
+            "baseline_ms": metric.baseline_ms if metric else None,
+            "time_ms": metric.indexed_ms if metric else None,
+            "verified": measurement.correctness_verified,
+            "size_bytes": rec.maximum_index_bytes, "build_ms": rec.median_build_ms,
+        })
+        for series in rec.series:
+            phases = phase_medians(measurement, series.number)
+            row = [TITLES[variant.kind], str(series.number),
+                   *(f"{phase[0]:.2f}" for phase in phases),
+                   f"{series.metrics[0].gain_ratio:+.1%}",
+                   "да" if series.gain_passed else "нет",
+                   "да" if series.drift_reasons else "нет",
+                   "да" if series.regression_reasons else "нет"]
+            rows.append([{"text": text, "hint": ""} for text in row])
+    return overview, {
+        "title": "Серии", "headers": ["Вариант", "№", "A1, мс", "B, мс", "A2, мс",
+                                      "Выигрыш", "Пороги", "Дрейф", "Регрессия"],
+        "rows": rows, "row_protocol": [],
+    }
+
+
+def _label(text, *, color=None, size=0):
+    label = QLabel()
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setText(text)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    style = f"color: {color};" if color else ""
+    if size:
+        style += f"font-size: {size}px; font-weight: 600;"
+    if style:
+        label.setStyleSheet(style)
+    return label
+
+
+def _overview(data):
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    content = QWidget()
+    scroll.setWidget(content)
+    layout = QVBoxLayout(content)
+    layout.setSpacing(8)
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(18)
+    grid.setVerticalSpacing(7)
+    grid.setColumnStretch(1, 1)
+    layout.addLayout(grid)
+    good, normal, muted = "#4adeb3", "#60a5fa", "#a4b4c8"
+    winner = next((v for v in data["variants"] if v["kind"] == data["winner"]), None)
+    if winner and winner["baseline_ms"] and winner["time_ms"]:
+        speedup = winner["baseline_ms"] / winner["time_ms"]
+        headline = _label(f"Ускорение транзакции   ×{speedup:.1f}   ·   "
+                          f"{TITLES[winner['kind']]}", color=good, size=21)
+        headline.setWordWrap(True)
+        layout.insertWidget(0, headline)
+    baseline = winner["baseline_ms"] if winner else data["original_ms"]
+    maximum = max(baseline, *(v["time_ms"] or 0 for v in data["variants"]))
+    timings = [("original", baseline, "Контроль для лучшего варианта" if winner else "Медиана контроля", muted)]
+    for variant in data["variants"]:
+        kind = variant["kind"]
+        if not variant["verified"]:
+            state = "Не прошёл сверку"
+        elif kind == data["winner"]:
+            state = "Лучший подтверждённый"
+        elif kind in data["eligible"]:
+            state = "Подтверждён"
+        elif variant["status"] == "inconclusive":
+            state = "Недостаточно данных"
+        else:
+            state = "Не рекомендован"
+        timings.append((kind, variant["time_ms"], state, good if kind in data["eligible"] else normal))
+    for i, (kind, ms, status, color) in enumerate(timings):
+        bar = QProgressBar()
+        bar.setTextVisible(False)
+        bar.setFixedHeight(15)
+        bar.setRange(0, 1000)
+        bar.setValue(round(1000 * (ms or 0) / maximum))
+        bar.setStyleSheet("QProgressBar {background:#25344a;border:0;border-radius:4px;}"
+                          f"QProgressBar::chunk {{background:{color};border-radius:4px;}}")
+        grid.addWidget(_label(TITLES[kind]), i, 0)
+        grid.addWidget(bar, i, 1)
+        grid.addWidget(_label(f"{ms:.2f} мс" if ms is not None else "—", size=16), i, 2)
+        verdict = _label(status, color=color)
+        if i:
+            verdict.setToolTip("\n".join(data["variants"][i-1]["reasons"]))
+        grid.addWidget(verdict, i, 3)
+    if winner and winner["size_bytes"]:
+        cost = _label(f"Индекс по артикулу sku   ·   {winner['size_bytes'] / 1024**2:.2f} МиБ   ·   "
+                      f"Создание заняло {winner['build_ms']:.1f} мс отдельно от замера транзакции.")
+        cost.setWordWrap(True)
+        layout.addWidget(cost)
+    policy = _label(
+        f"BEGIN → COMMIT   ·   {data['runs']} прогонов на свежих копиях   ·   "
+        f"Замеров на фазу в каждой серии — {data.get('repetitions', 1)}. "
+        f"Выигрыш от {data['minimum_ms']:g} мс и {data['minimum_ratio']:.0%} в каждой серии. "
+        "Медиану B сравниваем со средним медиан A1 и A2.", color=muted)
+    policy.setWordWrap(True)
+    layout.addWidget(policy)
+    sections = data.get("sections", [])
+    if not sections and data.get("repetitions", 1) > 1:
+        sections = [
+            ("Что меняется в запросе сверки", [
+                "Исходный CTE с MATERIALIZED сначала суммирует поступления по всем артикулам и складам. "
+                "Для сверки нужен один артикул.",
+                "NOT MATERIALIZED позволяет применить фильтр по артикулу до группировки. "
+                "Индекс retail.incoming(sku) ускоряет поиск нужных строк. "
+                "Команды записи и порядок их выполнения сохранены.",
+            ]),
+            ("Как проверить вывод", [
+                "«Четыре варианта» показывает время чтения, записи и построения индекса. "
+                "В «Сериях» приведены контрольные замеры A1 и A2 и результат B между ними.",
+                "На вкладке «Все прогоны» доступны отдельные замеры. На вкладке SQL рядом открываются обе транзакции. "
+                "Протокол содержит контрольные суммы результатов и состояния таблиц.",
+            ]),
+        ]
+    for title, lines in sections:
+        group = QGroupBox(title)
+        body = QVBoxLayout(group)
+        body.setSpacing(4)
+        for line in lines:
+            label = _label(_resource_note(line))
+            label.setWordWrap(True)
+            body.addWidget(label)
+        layout.addWidget(group)
+    layout.addStretch()
+    return scroll
+
+
+def _resource_note(text):
+    if "CPU процесса PostgreSQL" in text and "→ 0.0 мс" in text:
+        return text + " За короткий замер счётчик CPU не успел измениться."
+    return text
 
 
 TABLES = {
@@ -89,6 +245,10 @@ def capture_transaction_result(window, view):
         sql = [("Сессия A", window.concurrency_a.toPlainText()),
                ("Сессия B", window.concurrency_b.toPlainText())]
         protocol = window.concurrency_schedule.toPlainText() + "\n\n" + protocol
+    elif view == "transaction_load_page":
+        protocol = window.load_details.toPlainText()
+    elif view == "transaction_resource_page":
+        protocol = window.resource_details.toPlainText()
     return {
         "tables": tables,
         "sql": sql,
@@ -104,8 +264,49 @@ def _plain_text(text):
     return editor
 
 
+def _observations(protocol):
+    """Display every measured transaction, including slower individual runs."""
+    try:
+        raw = json.loads(protocol)
+        rows = []
+        for i, observation in enumerate(raw["observations"], 1):
+            sample = observation["sample"]
+            commands = sample["commands"]
+            read = sum(c["client_ms"] for c in commands if c["kind"] == "select")
+            write = sum(c["client_ms"] for c in commands
+                        if c["kind"] in {"update", "insert", "delete", "call"})
+            values = [str(i), str(sample["series"]), TITLES[observation["variant"]],
+                      f"{sample['transaction_client_ms']:.2f}", f"{read:.2f}", f"{write:.2f}",
+                      f"{sample['index_build_ms']:.2f}", sample["database"]]
+            rows.append([{"text": text, "hint": ""} for text in values])
+    except (ValueError, KeyError, TypeError):
+        return None
+    return {
+        "headers": ["№", "Серия", "Вариант", "Всего, мс", "SELECT, мс",
+                    "Запись, мс", "Построение, мс", "Одноразовая копия"],
+        "rows": rows, "row_protocol": [],
+    }
+
+
+class _ResultTable(QTableWidget):
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.property("fitted"):
+            return
+        # Account for the actual window font and stylesheet on the presentation display.
+        self.setProperty("fitted", True)
+        self.resizeColumnsToContents()
+        metrics = self.horizontalHeader().fontMetrics()
+        for column in range(self.columnCount()):
+            title = self.horizontalHeaderItem(column).text()
+            width = max(metrics.horizontalAdvance(line) for line in title.split("\n")) + 28
+            self.setColumnWidth(column, max(width, min(self.columnWidth(column) + 10, 340)))
+        self.verticalHeader().setMinimumSectionSize(metrics.height() + 10)
+        self.resizeRowsToContents()
+
+
 def _table_view(data):
-    table = QTableWidget(len(data["rows"]), len(data["headers"]))
+    table = _ResultTable(len(data["rows"]), len(data["headers"]))
     table.setHorizontalHeaderLabels(data["headers"])
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -118,10 +319,6 @@ def _table_view(data):
             item = QTableWidgetItem(cell["text"])
             item.setToolTip(cell["hint"] or cell["text"])
             table.setItem(row, column, item)
-    table.resizeColumnsToContents()
-    for column in range(table.columnCount()):
-        table.setColumnWidth(column, min(table.columnWidth(column), 340))
-    table.resizeRowsToContents()
     protocols = data["row_protocol"]
     if not protocols:
         return table
@@ -140,9 +337,27 @@ def _table_view(data):
     return pane
 
 
-class TransactionDemoResults(QWidget):
-    def __init__(self):
+class _Screen(QLabel):
+    def __init__(self, path):
         super().__init__()
+        self.source = QPixmap(str(path))
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        if self.source.isNull():
+            self.setText("Снимок экрана отсутствует в каталоге отчёта.")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not self.source.isNull():
+            self.setPixmap(self.source.scaled(
+                event.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation))
+
+
+class TransactionDemoResults(QWidget):
+    def __init__(self, directory=None):
+        super().__init__()
+        self.directory = directory
         self._entries = {}
         self._layout = QVBoxLayout(self)
         self.selector = QComboBox()
@@ -166,17 +381,40 @@ class TransactionDemoResults(QWidget):
         record = self._entries.get(self.selector.currentData())
         if record is None:
             return
-        data = record["transaction"]
+        data = record.get("transaction")
         self._page = QWidget()
         layout = QVBoxLayout(self._page)
-        summary = QLabel(record["result"])
-        summary.setTextFormat(Qt.TextFormat.PlainText)
+        summary = _label(_resource_note(record["result"]))
         summary.setWordWrap(True)
-        summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(summary)
+        if record["title"] in {"Проба индекса без изменения SQL", "Проба нового SQL без индекса"}:
+            note = _label("Предварительная проверка с одним замером на фазу. "
+                          "На этапе 16 каждый вариант сравнивается по пяти замерам на фазу.",
+                          color="#93c5fd")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+        if data and "40001:" in data.get("protocol", "") and "SERIALIZABLE" in record["result"]:
+            note = _label("Клиенты изменяют одну строку. Код 40001 означает конфликт сериализации. "
+                          "В этой проверке конфликтующие транзакции не повторяются.", color="#93c5fd")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+        if data is None:
+            path = self.directory / f"{self.selector.currentData():02d}.png"
+            layout.addWidget(_Screen(path), 1)
+            self._layout.addWidget(self._page, 1)
+            return
+        if "overview" in data and not data.get("tables"):
+            layout.addWidget(_overview(data["overview"]), 1)
+            self._layout.addWidget(self._page, 1)
+            self._page.show()
+            return
         tabs = QTabWidget()
+        if "overview" in data:
+            tabs.addTab(_overview(data["overview"]), "Время")
         for table in data["tables"]:
             tabs.addTab(_table_view(table), table["title"])
+        if "overview" in data and (observations := _observations(data["protocol"])):
+            tabs.addTab(_table_view(observations), "Все прогоны")
         sql = QSplitter(Qt.Orientation.Horizontal)
         editors = []
         for title, text in data["sql"]:
@@ -192,3 +430,108 @@ class TransactionDemoResults(QWidget):
             tabs.addTab(_plain_text(data["protocol"]), "Протокол")
         layout.addWidget(tabs, 1)
         self._layout.addWidget(self._page, 1)
+
+
+def open_report(root, requested):
+    """Choose by completion time only, never by speed or recommendation."""
+    if requested:
+        path = Path(requested).resolve()
+        paths = [path / "report.json" if path.is_dir() else path]
+    else:
+        paths = sorted(root.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            if requested:
+                raise
+            continue
+        if not isinstance(data, dict) or data.get("status") != "completed":
+            continue
+        entries = data.get("stages")
+        if (isinstance(data.get("cleanup"), dict) and data["cleanup"].get("verified") is True
+                and isinstance(entries, list) and entries
+                and all(isinstance(item, dict) and isinstance(item.get("title"), str)
+                        and isinstance(item.get("result"), str) for item in entries)):
+            return path.parent, data
+    raise ValueError("Нет завершённого отчёта с подтверждённым удалением демобаз. "
+                     "Сначала запустите демонстрацию без --review.")
+
+
+def review_window(directory, report, *, play=False, interval=7):
+    window = QWidget()
+    window.setWindowTitle("Predictive Query Optimization — сохранённая демонстрация")
+    window.setStyleSheet("""
+        QWidget {background:#111827; color:#e5e7eb; font-size:15px;}
+        QPushButton, QComboBox, QTabBar::tab {background:#25344a; padding:8px 14px; border-radius:4px;}
+        QPushButton:hover, QTabBar::tab:selected, QComboBox QAbstractItemView::item:selected
+            {background:#2563eb; color:white;}
+        QPushButton:disabled {color:#8293ac;}
+        QPlainTextEdit, QTableWidget {background:#0f172a; selection-background-color:#2563eb;}
+        QHeaderView::section {background:#1e293b; padding:7px; border:0;}
+        QGroupBox {border:1px solid #334155; border-radius:6px; margin-top:10px; padding-top:10px;}
+        QGroupBox::title {subcontrol-origin:margin; left:12px; padding:0 6px; color:#93c5fd;}
+        QScrollArea, QTabWidget::pane {border:0;}
+    """)
+    layout = QVBoxLayout(window)
+    controls = QHBoxLayout()
+    layout.addLayout(controls)
+    timestamp = report.get("started_at", directory.name).replace("T", " ")
+    title = _label(f"Сохранённый прогон   ·   {timestamp}   ·   Без подключения к БД", color="#a4b4c8")
+    title.setWordWrap(True)
+    controls.addWidget(title, 1)
+    archive = TransactionDemoResults(directory)
+    layout.addWidget(archive, 1)
+    selector = archive.selector
+    selector.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    entries = report["stages"]
+    with QSignalBlocker(selector):
+        for number, item in enumerate(entries, 1):
+            archive.add_result(number, item)
+        selector.setCurrentIndex(-1)
+    last = len(entries) - 1
+
+    def button(text, shortcut, action):
+        widget = QPushButton(text)
+        widget.setShortcut(shortcut)
+        widget.setToolTip(shortcut)
+        widget.clicked.connect(action)
+        controls.addWidget(widget)
+        return widget
+
+    timer = QTimer(window)
+    timer.setInterval(round(interval * 1000))
+
+    def toggle_play():
+        if timer.isActive():
+            timer.stop()
+            play_button.setText("Автопоказ")
+        else:
+            if selector.currentIndex() == last:
+                selector.setCurrentIndex(0)
+            timer.start()
+            play_button.setText("Пауза")
+
+    def advance():
+        selector.setCurrentIndex(min(last, selector.currentIndex() + 1))
+        if selector.currentIndex() == last:
+            toggle_play()
+
+    timer.timeout.connect(advance)
+    play_button = button("Автопоказ", "Alt+P", toggle_play)
+    button("Начало", "Alt+Home", lambda: selector.setCurrentIndex(0))
+    back = button("← Назад", "Alt+Left", lambda: selector.setCurrentIndex(selector.currentIndex() - 1))
+    forward = button("Далее →", "Alt+Right", lambda: selector.setCurrentIndex(selector.currentIndex() + 1))
+    comparison = next((i for i, item in enumerate(entries)
+                       if "overview" in item.get("transaction", {}) and item["transaction"].get("tables")), None)
+    if comparison is not None:
+        button("Сравнение", "Alt+C", lambda: selector.setCurrentIndex(comparison))
+    button("Итоги" if "overview" in entries[-1].get("transaction", {}) else "Последний этап",
+           "Alt+End", lambda: selector.setCurrentIndex(last))
+    selector.currentIndexChanged.connect(lambda index: back.setEnabled(index > 0))
+    selector.currentIndexChanged.connect(lambda index: forward.setEnabled(index < last))
+    selector.activated.connect(lambda _: toggle_play() if timer.isActive() else None)
+    selector.setCurrentIndex(last if "overview" in entries[-1].get("transaction", {}) else 0)
+    if play:
+        toggle_play()
+    return window

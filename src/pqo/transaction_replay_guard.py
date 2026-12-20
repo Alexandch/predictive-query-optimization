@@ -345,7 +345,8 @@ def replay_catalog(connection, settings, program):
         defaults = validate_defaults(connection,oid,schema,name,
             tuple(ColumnDefault(col[0],col[8],col[5],col[9],col[10]) for col in columns),program,sequences[oid],source_columns=source_columns)
         constraints = connection.execute("SELECT contype,confrelid,confupdtype,confdeltype FROM pg_catalog.pg_constraint WHERE conrelid=%s", (oid,)).fetchall()
-        if any(kind not in ('p', 'u', 'f') or kind == 'f' and (target not in oids or update not in ('a','r') or delete not in ('a','r'))
+        # PostgreSQL 18 also lists ordinary NOT NULL constraints as 'n'.
+        if any(kind not in ('p', 'u', 'f', 'n') or kind == 'f' and (target not in oids or update not in ('a','r') or delete not in ('a','r'))
                 for kind, target, update, delete in constraints):
             raise ValueError(f'{schema}.{name}: CHECK/исключения, внешние FK или каскады пока не поддерживаются.')
         # Also catch inbound FKs from schemas outside the fingerprinted state.

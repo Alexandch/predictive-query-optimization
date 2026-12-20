@@ -6,10 +6,28 @@ from unittest.mock import patch
 
 from PyQt6.QtWidgets import QApplication, QPlainTextEdit, QTableWidget
 
+from pqo.app_paths import resource_root
 from pqo.config import DatabaseSettings
 from pqo.desktop import MainWindow, Worker
-from pqo.desktop_demo import DesktopDemo, Stage
+from pqo.desktop_demo import STOCK_TRANSACTION, DesktopDemo, Stage
 from pqo.transaction_inspection import inspect_transaction
+from pqo.transaction_select_rewrite import generate_transaction_select_rewrites, prepare_select_replacement
+
+
+def test_stock_demo_rewrite_preserves_update_and_commit():
+    sql = (resource_root() / "examples/transactions" / STOCK_TRANSACTION).read_text(encoding="utf-8")
+    settings = DatabaseSettings(allowed_schemas=frozenset({"retail"}))
+    options = generate_transaction_select_rewrites(sql, settings, include_transaction=True)
+    whole_transaction = next(option for option in options if option.rule_id == "whole-transaction")
+    replacement = prepare_select_replacement(sql, settings, None, whole_transaction.variant_sql)
+
+    assert replacement.changed_numbers == (7,)
+    assert [command.kind for command in replacement.original.commands] == [
+        "update", "savepoint", "update", "rollback_to", "release", "insert", "select"
+    ]
+    assert replacement.original.commands[:-1] == replacement.variant.commands[:-1]
+    assert replacement.original.ending == replacement.variant.ending == "commit"
+    assert "NOT MATERIALIZED" in replacement.variant.commands[-1].sql
 
 
 def test_console_browses_transaction_results_after_live_sql_is_cleared(tmp_path, monkeypatch):

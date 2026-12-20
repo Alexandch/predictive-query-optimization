@@ -19,7 +19,7 @@ from test_transaction_replay_desktop import TEXT
 
 
 def measured_fixture(window):
-    snapshot, number, variant, actions, reference, series, policy = (
+    snapshot, number, variant, actions, reference, series, policy, repetitions = (
         window._optimization_snapshot()
     )
     prepared = prepare_select_replacement(snapshot[1], snapshot[2], number, variant)
@@ -88,6 +88,7 @@ def measured_fixture(window):
             variant,
             actions,
             series=series,
+            phase_repetitions=repetitions,
             policy=policy,
             test_copy_confirmed=True,
             disposable_databases_confirmed=True,

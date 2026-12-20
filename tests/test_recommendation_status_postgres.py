@@ -15,6 +15,7 @@ from psycopg import sql
 from pqo.config import DatabaseSettings
 from pqo.history import load_analysis_history
 from pqo.recommendation_status import (
+    decide_verified_index,
     RecommendationStatusConflict,
     set_index_recommendation_status,
 )
@@ -65,6 +66,52 @@ class RecommendationStatusPostgresTests(unittest.TestCase):
             "VALUES (%s,'public.demo',ARRAY['id'],'create',%s,'CREATE TABLE public.must_not_create(id int)') RETURNING id",
             (run, status),
         ).fetchone()[0]
+
+    def test_deciding_saved_deep_candidate_preserves_unrelated_preview(self):
+        with psycopg.connect(**self.settings.connection_kwargs()) as connection:
+            connection.execute((ROOT / "database/init/006_sequential_analysis.sql").read_text(encoding="utf-8"))
+            preview = self.recommendation(connection)
+            run = connection.execute(
+                "SELECT query_run_id FROM pqo.index_recommendation WHERE id = %s", (preview,)
+            ).fetchone()[0]
+            analysis = connection.execute(
+                """
+                INSERT INTO pqo.sequential_analysis (
+                    query_run_id, baseline_time_ms, final_time_ms, measured_improvement_ratio,
+                    storage_budget_bytes, used_budget_bytes, candidate_count, decision_threshold,
+                    minimum_baseline_time_ms, minimum_absolute_improvement_ms, terminal_reason
+                ) VALUES (%s, 10, 2, 0.8, 20000, 8192, 1, 0, 0, 0, 'max_steps')
+                RETURNING id
+                """,
+                (run,),
+            ).fetchone()[0]
+            connection.execute(
+                """
+                INSERT INTO pqo.sequential_analysis_step (
+                    sequential_analysis_id, step_number, schema_name, table_name,
+                    key_columns, include_columns, proposed_ddl, predicted_q, measured_reward,
+                    before_time_ms, after_time_ms, index_size_bytes, creation_time_ms, used_by_postgresql
+                ) VALUES (
+                    %s, 1, 'public', 'demo', ARRAY['sku'], '{}',
+                    'CREATE INDEX ON public.demo(sku);', 0.5, 0.8, 10, 2, 8192, 1, true
+                )
+                """,
+                (analysis,),
+            )
+
+        pending = next(row for row in load_analysis_history(self.settings) if row.sequential_analysis_id == analysis)
+        self.assertIsNone(pending.index_recommendation_id)
+        self.assertIsNotNone(pending.verified_index_step)
+        saved = decide_verified_index(analysis, "accepted", self.settings)
+        accepted = next(row for row in load_analysis_history(self.settings) if row.sequential_analysis_id == analysis)
+        self.assertEqual(accepted.index_recommendation_id, saved.recommendation_id)
+        self.assertEqual(accepted.index_recommendation_status, "accepted")
+        with self.assertRaises(RecommendationStatusConflict):
+            decide_verified_index(analysis, "rejected", self.settings)
+        with psycopg.connect(**self.settings.connection_kwargs()) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT status FROM pqo.index_recommendation WHERE id = %s", (preview,)
+            ).fetchone()[0], "proposed")
 
     def test_full_transition_matrix_and_direct_update_guard(self):
         states = ("proposed", "accepted", "rejected", "applied", "reverted")

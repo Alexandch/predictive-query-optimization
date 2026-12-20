@@ -24,6 +24,52 @@ class RecommendationStatusConflict(ValueError):
     """The caller's expected status is stale; refresh instead of overwriting."""
 
 
+def decide_verified_index(analysis_id: int, decision: str, settings: DatabaseSettings):
+    """Register a saved single-step plan as a candidate and record the decision."""
+    import psycopg
+
+    with psycopg.connect(**settings.connection_kwargs()) as connection:
+        saved = connection.execute(
+            """
+            SELECT run.id, step.schema_name || '.' || step.table_name,
+                   step.key_columns, step.include_columns, step.proposed_ddl
+            FROM pqo.sequential_analysis AS analysis
+            JOIN pqo.query_run AS run ON run.id = analysis.query_run_id
+            JOIN pqo.sequential_analysis_step AS step ON step.sequential_analysis_id = analysis.id
+            WHERE analysis.id = %s AND run.source = 'application'
+              AND step.used_by_postgresql AND step.after_time_ms < step.before_time_ms
+              AND (SELECT count(*) FROM pqo.sequential_analysis_step
+                   WHERE sequential_analysis_id = analysis.id) = 1
+            FOR UPDATE OF run
+            """,
+            (analysis_id,),
+        ).fetchone()
+        if saved is None:
+            raise ValueError("Проверенный план из одного индекса не найден в истории.")
+        run_id, _, _, _, ddl = saved
+        existing = connection.execute(
+            """
+            SELECT id FROM pqo.index_recommendation
+            WHERE query_run_id = %s AND proposed_ddl = %s AND action = 'create'
+            ORDER BY created_at DESC, id DESC LIMIT 1
+            """,
+            (run_id, ddl),
+        ).fetchone()
+        if existing is None:
+            existing = connection.execute(
+                """
+                INSERT INTO pqo.index_recommendation (
+                    query_run_id, table_name, index_columns, include_columns, proposed_ddl, action
+                ) VALUES (%s, %s, %s, %s, %s, 'create')
+                RETURNING id
+                """,
+                saved,
+            ).fetchone()
+        return set_index_recommendation_status(
+            existing[0], IndexRecommendationStatus.PROPOSED, decision, settings, connection=connection
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class IndexRecommendationStatusUpdate:
     recommendation_id: int
