@@ -1,5 +1,5 @@
-#define AppName "Predictive Query Optimization"
-#define AppVersion "0.8.61"
+﻿#define AppName "Predictive Query Optimization"
+#define AppVersion "1.0.0"
 #define AppPublisher "Alexandch"
 #define AppExeName "PredictiveQueryOptimization.exe"
 
@@ -9,6 +9,10 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 AppPublisher={#AppPublisher}
+AppPublisherURL=https://alexandch.github.io/predictive-query-optimization/
+AppSupportURL=https://github.com/Alexandch/predictive-query-optimization/issues
+AppUpdatesURL=https://github.com/Alexandch/predictive-query-optimization/releases
+LicenseFile=..\LICENSE
 DefaultDirName={localappdata}\Programs\PredictiveQueryOptimization
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

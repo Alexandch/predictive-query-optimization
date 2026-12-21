@@ -2,6 +2,11 @@ name: Desktop builds
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a new version from main after all builds pass
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/desktop-platforms.yml'
@@ -19,13 +24,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       QT_QPA_PLATFORM: offscreen
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -33,6 +43,13 @@ jobs:
         run: |
           echo "PQO_APP_DATA_ROOT=$RUNNER_TEMP/pqo-data" >> "$GITHUB_ENV"
           echo "PQO_SETTINGS_FILE=$RUNNER_TEMP/pqo-settings.ini" >> "$GITHUB_ENV"
+          python - <<'PY' >> "$GITHUB_ENV"
+          import pathlib, re, tomllib
+          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+          assert f'#define AppVersion "{version}"' in pathlib.Path("packaging/installer.iss").read_text(encoding="utf-8-sig")
+          print(f"VERSION={version}")
+          PY
       - name: Linux runtime libraries
         if: runner.os == 'Linux'
         run: |
@@ -49,8 +66,8 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 8
         run: python -m pytest -p no:cacheprovider -o faulthandler_timeout=90
-      - name: macOS core tests
-        if: runner.os == 'macOS'
+      - name: macOS and Windows core tests
+        if: runner.os != 'Linux'
         timeout-minutes: 5
         run: |
           python -m pytest -p no:cacheprovider -o faulthandler_timeout=60 \
@@ -63,17 +80,64 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           dist/PredictiveQueryOptimization/PredictiveQueryOptimization --smoke-test
-          tar -C dist -czf "dist/PQO-Linux-$(uname -m).tar.gz" PredictiveQueryOptimization
+          tar -C dist -czf "dist/PredictiveQueryOptimization-$VERSION-Linux-$(uname -m).tar.gz" PredictiveQueryOptimization
       - name: macOS smoke and archive
         if: runner.os == 'macOS'
         timeout-minutes: 5
         run: |
           dist/PredictiveQueryOptimization.app/Contents/MacOS/PredictiveQueryOptimization --smoke-test
-          ditto -c -k --keepParent dist/PredictiveQueryOptimization.app "dist/PQO-macOS-$(uname -m).zip"
+          ditto -c -k --keepParent dist/PredictiveQueryOptimization.app "dist/PredictiveQueryOptimization-$VERSION-macOS-$(uname -m).zip"
+      - name: Windows smoke and installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $smoke = Start-Process -FilePath '.\dist\PredictiveQueryOptimization\PredictiveQueryOptimization.exe' -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
+          if ($smoke.ExitCode -ne 0) { throw 'Windows smoke test failed' }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { throw 'Inno Setup installation failed' }
+          }
+          & $compiler /Qp packaging\installer.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+          Copy-Item -LiteralPath "dist\installer\PredictiveQueryOptimization-Setup-$env:VERSION.exe" -Destination dist
       - uses: actions/upload-artifact@v4
         with:
           name: pqo-${{ matrix.os }}
           path: |
-            dist/PQO-*.tar.gz
-            dist/PQO-*.zip
+            dist/PredictiveQueryOptimization-*.tar.gz
+            dist/PredictiveQueryOptimization-*.zip
+            dist/PredictiveQueryOptimization-Setup-*.exe
+          compression-level: 0
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: desktop-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pqo-*
+          merge-multiple: true
+          path: packages
+      - name: Validate, checksum and publish from the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          notes="docs/release-$version.md"
+          test -s "$notes"
+          files=("PredictiveQueryOptimization-Setup-$version.exe" "PredictiveQueryOptimization-$version-Linux-x86_64.tar.gz" "PredictiveQueryOptimization-$version-macOS-arm64.zip")
+          for f in "${files[@]}"; do test -s "packages/$f"; done
+          (cd packages && sha256sum "${files[@]}" > SHA256SUMS.txt)
+          if git ls-remote --exit-code origin "refs/tags/v$version"; then echo "Tag already exists"; exit 1; fi
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Predictive Query Optimization $version" \
+            --notes-file "$notes" "${files[@]/#/packages/}" packages/SHA256SUMS.txt

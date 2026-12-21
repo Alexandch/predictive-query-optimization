@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+from importlib.metadata import distribution
 import tomllib
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
@@ -11,6 +12,8 @@ if not (ROOT / "src" / "pqo").is_dir():
     ROOT = Path(SPECPATH).resolve().parent.parent
 
 datas = [
+    (str(ROOT / "LICENSE"), "."),
+    (str(ROOT / "database/vendor/pagila/LICENSE.txt"), "licenses/pagila"),
     (str(ROOT / "assets" / "pqo.ico"), "assets"),
     (str(ROOT / "examples" / "manual-check-queries.sql"), "examples"),
     (str(ROOT / "examples" / "logistics-index-check.sql"), "examples"),
@@ -33,6 +36,24 @@ datas += [
     for entry in collect_data_files("xgboost")
     if Path(entry[0]).name in {"VERSION", "py.typed"}
 ]
+
+# Retain third-party notices shipped with the runtime wheels.
+for package in (
+    "PyQt6", "PyQt6-Qt6", "PyQt6-sip", "psycopg", "psycopg-binary", "sqlglot",
+    "psutil", "joblib", "numpy", "pandas", "scipy", "scikit-learn", "xgboost",
+    "torch", "threadpoolctl", "python-dateutil", "six", "sympy", "mpmath",
+    "typing-extensions", "filelock", "jinja2", "markupsafe", "networkx", "fsspec",
+):
+    dist = distribution(package)
+    for entry in dist.files or ():
+        if entry.parts[0].endswith(".dist-info") and (
+            "licenses" in entry.parts or entry.name.lower().startswith(("license", "notice", "copying"))
+        ):
+            target = Path("licenses", package, *entry.parts[1:-1])
+            datas.append((str(entry.locate()), str(target)))
+python_license = Path(sys.base_prefix) / "LICENSE.txt"
+if python_license.is_file():
+    datas.append((str(python_license), "licenses/python"))
 
 hiddenimports = [
     "sklearn.compose._column_transformer",

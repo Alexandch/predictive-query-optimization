@@ -1,5 +1,9 @@
 # Predictive Query Optimization
 
+[Релизы](https://github.com/Alexandch/predictive-query-optimization/releases) ·
+[Установка и первый запуск](docs/release-1.0.0.md) ·
+[Сообщить об ошибке](https://github.com/Alexandch/predictive-query-optimization/issues)
+
 Приложение для анализа и проверки оптимизаций SQL в PostgreSQL. Оценивает
 время выполнения по структуре запроса и плану, предлагает индексные кандидаты
 и варианты SQL, отдельно проверяет корректность и измеренный эффект.
@@ -170,3 +174,9 @@ Alt+End возвращает к итогам.
 Параметры команд доступны через `--help`. Подключения CLI читаются из переменных
 окружения; файл `.env` используется Docker Compose и не загружается Python-кодом
 автоматически.
+
+## Лицензия
+
+Код проекта распространяется по [GNU GPL версии 3](LICENSE) (GPL-3.0-only).
+Сторонние компоненты и данные сохраняют свои лицензии, включая
+[Pagila](database/vendor/pagila/LICENSE.txt).

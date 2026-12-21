@@ -1,10 +1,11 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "predictive-query-optimization"
-version = "0.8.61"
+version = "1.0.0"
+license = "GPL-3.0-only"
 description = "PostgreSQL query-time prediction and index recommendation system"
 requires-python = ">=3.11"
 dependencies = [
@@ -12,6 +13,11 @@ dependencies = [
     # PostgreSQL transaction grammar and model features are verified against this AST version.
     "sqlglot==30.18.0",
 ]
+
+[project.urls]
+Homepage = "https://alexandch.github.io/predictive-query-optimization/"
+Repository = "https://github.com/Alexandch/predictive-query-optimization"
+Issues = "https://github.com/Alexandch/predictive-query-optimization/issues"
 
 [project.optional-dependencies]
 ml = [
