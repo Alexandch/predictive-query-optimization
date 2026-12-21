@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import sys
-from importlib.metadata import distribution
+from importlib.metadata import PackageNotFoundError, distribution
 import tomllib
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
@@ -43,8 +43,13 @@ for package in (
     "psutil", "joblib", "numpy", "pandas", "scipy", "scikit-learn", "xgboost",
     "torch", "threadpoolctl", "python-dateutil", "six", "sympy", "mpmath",
     "typing-extensions", "filelock", "jinja2", "markupsafe", "networkx", "fsspec",
+    "cloudpickle", "narwhals", "tzdata", "packaging", "pyinstaller",
 ):
-    dist = distribution(package)
+    try:
+        dist = distribution(package)
+    except PackageNotFoundError:
+        # Transitive dependencies vary by OS and version (e.g. dateutil 4 dropped six).
+        continue
     for entry in dist.files or ():
         if entry.parts[0].endswith(".dist-info") and (
             "licenses" in entry.parts or entry.name.lower().startswith(("license", "notice", "copying"))
