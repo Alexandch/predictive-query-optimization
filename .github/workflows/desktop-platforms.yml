@@ -7,6 +7,13 @@ on:
         description: Publish a new version from main after all builds pass
         type: boolean
         default: false
+      macos_image:
+        description: Apple Silicon build host
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+        default: macos-15
   pull_request:
     paths:
       - '.github/workflows/desktop-platforms.yml'
@@ -24,7 +31,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os:
+          - ubuntu-24.04
+          - ${{ inputs.macos_image || 'macos-15' }}
+          - windows-2022
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -100,7 +110,15 @@ jobs:
           }
           & $compiler /Qp packaging\installer.iss
           if ($LASTEXITCODE) { throw 'Inno Setup failed' }
-          Copy-Item -LiteralPath "dist\installer\PredictiveQueryOptimization-Setup-$env:VERSION.exe" -Destination dist
+          $setup = "dist\installer\PredictiveQueryOptimization-Setup-$env:VERSION.exe"
+          $destination = Join-Path $env:RUNNER_TEMP 'pqo-installed'
+          $argsList = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=`"$destination`"")
+          $install = Start-Process -FilePath $setup -ArgumentList $argsList -Wait -PassThru -WindowStyle Hidden
+          if ($install.ExitCode -ne 0) { throw "Setup failed with exit code $($install.ExitCode)" }
+          $installed = Join-Path $destination 'PredictiveQueryOptimization.exe'
+          $test = Start-Process -FilePath $installed -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
+          if ($test.ExitCode -ne 0) { throw 'Installed Windows application failed smoke test' }
+          Copy-Item -LiteralPath $setup -Destination dist
       - uses: actions/upload-artifact@v4
         with:
           name: pqo-${{ matrix.os }}
