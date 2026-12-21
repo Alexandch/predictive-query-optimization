@@ -1,5 +1,7 @@
 # Predictive Query Optimization
 
+[Сайт](https://alexandch.github.io/predictive-query-optimization/) ·
+[Интерактивное демо](https://alexandch.github.io/predictive-query-optimization/#demo) ·
 [Релизы](https://github.com/Alexandch/predictive-query-optimization/releases) ·
 [Установка и первый запуск](docs/release-1.0.0.md) ·
 [Сообщить об ошибке](https://github.com/Alexandch/predictive-query-optimization/issues)
