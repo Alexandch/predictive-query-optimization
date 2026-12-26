@@ -190,8 +190,14 @@ jobs:
           (cd packages && sha256sum "${files[@]}" > SHA256SUMS.txt)
           test "$(git rev-parse HEAD)" = "$BUILD_SHA"
           tagged=$(git ls-remote origin "refs/tags/v$version" | cut -f1)
+          target=(--target "$BUILD_SHA")
           if [[ -n "$tagged" || "$BUILD_ID" != "$GITHUB_RUN_ID" ]]; then
             test "$tagged" = "$BUILD_SHA" || { echo "Expected lightweight tag v$version on $BUILD_SHA"; exit 1; }
+            target=(--verify-tag)
           fi
-          gh release create "v$version" --target "$BUILD_SHA" --title "Predictive Query Optimization $version" \
-            --notes-file "$notes" "${files[@]/#/packages/}" packages/SHA256SUMS.txt
+          if ! gh release view "v$version" >/dev/null 2>&1; then
+            gh release create "v$version" "${target[@]}" --draft --title "Predictive Query Optimization $version" --notes-file "$notes"
+          fi
+          gh release view "v$version" --json isDraft,assets | jq -e '.isDraft and (.assets | length == 0)'
+          gh release upload "v$version" "${files[@]/#/packages/}" packages/SHA256SUMS.txt
+          gh release edit "v$version" --draft=false
