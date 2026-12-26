@@ -12,6 +12,9 @@ import tempfile
 import time
 from uuid import uuid4
 
+from .i18n import tr
+
+
 SCHEMA_VERSION = 1
 GENERATOR_VERSION = "rules-v2.1"
 
@@ -88,7 +91,7 @@ class RewriteJournalRun:
                         raise
                     time.sleep(0.05 * (attempt + 1))
         except (OSError, TypeError, ValueError) as exc:
-            self.warning = f"Журнал не сохранён: {type(exc).__name__}: {exc}"
+            self.warning = tr('Журнал не сохранён: {0}: {1}', type(exc).__name__, exc)
             self.enabled = False
         finally:
             if temporary is not None:

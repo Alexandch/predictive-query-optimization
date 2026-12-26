@@ -3,7 +3,7 @@
 [Сайт](https://alexandch.github.io/predictive-query-optimization/) ·
 [Интерактивное демо](https://alexandch.github.io/predictive-query-optimization/#demo) ·
 [Релизы](https://github.com/Alexandch/predictive-query-optimization/releases) ·
-[Установка и первый запуск](docs/release-1.0.0.md) ·
+[Установка и первый запуск](docs/release-1.1.0.md) ·
 [Сообщить об ошибке](https://github.com/Alexandch/predictive-query-optimization/issues)
 
 Приложение для анализа и проверки оптимизаций SQL в PostgreSQL. Оценивает
@@ -54,6 +54,22 @@
 brew tap alexandch/pqo https://github.com/Alexandch/predictive-query-optimization.git
 brew install --cask alexandch/pqo/predictive-query-optimization
 ```
+
+## Язык интерфейса / Interface language
+
+Начиная с версии 1.1.0 на стартовом экране и в настройках доступны русский и
+английский языки. По умолчанию используется русский. Сохраните нужные SQL и
+результаты до смены языка. После подтверждения приложение заново откроет
+рабочее окно и запомнит выбор. Пароли сеанса потребуется ввести повторно.
+
+**English UI** is available from version 1.1.0. Select **English** in the
+**Язык / Language** menu on the home screen or in Settings. Save your work
+before confirming. The workspace reopens and remembers your preference.
+For one session, pass `--language en` to the executable or run
+`python -m pqo.desktop --language en` from source. For a live
+demo on an isolated local PostgreSQL instance, run
+`python scripts/demo.py --language en`. Use the same language with `--review`
+to view saved results. Existing screenshots and SQL stay in their original language.
 
 ## Запуск из исходников
 

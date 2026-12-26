@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .app_paths import resource_root
 from .transaction_concurrency import concurrency_request_digest, run_concurrent_transactions
@@ -22,18 +23,18 @@ class TransactionConcurrencyMixin:
         self.transaction_concurrency_report = None
         self.transaction_concurrency_page = page = QWidget()
         layout = QVBoxLayout(page)
-        note = QLabel('Две сессии на общей одноразовой копии. Задайте SQL и порядок шагов; результаты показывают блокировки и конфликты.')
+        note = QLabel(tr('Две сессии на общей одноразовой копии. Задайте SQL и порядок шагов; результаты показывают блокировки и конфликты.'))
         note.setWordWrap(True)
         layout.addWidget(note)
         row = QHBoxLayout()
         self.concurrency_example = QComboBox()
-        for title, key in (('Ожидание записи', 'lock'), ('Взаимоблокировка', 'deadlock'),
-                ('Повторное чтение', 'snapshot'), ('Конфликт SERIALIZABLE', 'serialization')):
+        for title, key in ((tr('Ожидание записи'), 'lock'), (tr('Взаимоблокировка'), 'deadlock'),
+                (tr('Повторное чтение'), 'snapshot'), (tr('Конфликт SERIALIZABLE'), 'serialization')):
             self.concurrency_example.addItem(title, key)
-        self.concurrency_example_button = QPushButton('Пример university')
-        self.concurrency_import_button = QPushButton('Текущий SQL → A')
+        self.concurrency_example_button = QPushButton(tr('Пример university'))
+        self.concurrency_import_button = QPushButton(tr('Текущий SQL → A'))
         self.concurrency_view = QComboBox()
-        for title, value in (('SQL + результат', 'split'), ('Только SQL', 'sql'), ('Результат', 'result')):
+        for title, value in ((tr('SQL + результат'), 'split'), (tr('Только SQL'), 'sql'), (tr('Результат'), 'result')):
             self.concurrency_view.addItem(title, value)
         row.addWidget(self.concurrency_example)
         row.addWidget(self.concurrency_example_button)
@@ -46,14 +47,14 @@ class TransactionConcurrencyMixin:
         editors = QSplitter(Qt.Orientation.Horizontal)
         self.concurrency_a, self.concurrency_b = QPlainTextEdit(), QPlainTextEdit()
         self.concurrency_load_buttons = []
-        for label, editor in (('Сессия A', self.concurrency_a), ('Сессия B', self.concurrency_b)):
+        for label, editor in ((tr('Сессия A'), self.concurrency_a), (tr('Сессия B'), self.concurrency_b)):
             box = QGroupBox(label)
             body = QVBoxLayout(box)
             editor.setFont(QFont('Consolas', 10))
             editor.setMinimumHeight(120)
             editor.setPlaceholderText('BEGIN …; SELECT …; UPDATE …; COMMIT;')
             body.addWidget(editor)
-            button = QPushButton('Открыть SQL-файл')
+            button = QPushButton(tr('Открыть SQL-файл'))
             button.clicked.connect(lambda _=False, target=editor: self._load_concurrency_sql(target))
             self.concurrency_load_buttons.append(button)
             body.addWidget(button)
@@ -62,9 +63,9 @@ class TransactionConcurrencyMixin:
         split.addWidget(editors)
         lower = QSplitter(Qt.Orientation.Horizontal)
         self.concurrency_lower = lower
-        box = QGroupBox('Расписание')
+        box = QGroupBox(tr('Расписание'))
         body = QVBoxLayout(box)
-        help_text = QLabel('A 1 — выполнить команду №1\nB 2 & — запустить в фоне\nWAIT B LOCK — дождаться блокировки\nWAIT B — дождаться результата\nA END — COMMIT/ROLLBACK из SQL')
+        help_text = QLabel(tr('A 1 — выполнить команду №1\nB 2 & — запустить в фоне\nWAIT B LOCK — дождаться блокировки\nWAIT B — дождаться результата\nA END — COMMIT/ROLLBACK из SQL'))
         help_text.setWordWrap(True)
         body.addWidget(help_text)
         self.concurrency_schedule = QPlainTextEdit()
@@ -74,18 +75,18 @@ class TransactionConcurrencyMixin:
         lower.addWidget(box)
         self.concurrency_results = QTabWidget()
         self.concurrency_commands = QTableWidget(0, 7)
-        self.concurrency_commands.setHorizontalHeaderLabels(['Сессия / шаг', 'Команда', 'Результат', 'мс', 'Строк', 'SQLSTATE', 'Хеш результата'])
+        self.concurrency_commands.setHorizontalHeaderLabels([tr('Сессия / шаг'), tr('Команда'), tr('Результат'), tr('мс'), tr('Строк'), 'SQLSTATE', tr('Хеш результата')])
         self.concurrency_locks = QTableWidget(0, 5)
-        self.concurrency_locks.setHorizontalHeaderLabels(['Сессия / шаг', 'Ожидание', 'Блокирует', 'Наблюдений', 'Интервал, мс'])
+        self.concurrency_locks.setHorizontalHeaderLabels([tr('Сессия / шаг'), tr('Ожидание'), tr('Блокирует'), tr('Наблюдений'), tr('Интервал, мс')])
         for table in (self.concurrency_commands, self.concurrency_locks):
             table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
             table.verticalHeader().hide()
             table.horizontalHeader().setStretchLastSection(True)
         self.concurrency_details = QPlainTextEdit()
         self.concurrency_details.setReadOnly(True)
-        self.concurrency_results.addTab(self.concurrency_commands, 'Команды')
-        self.concurrency_results.addTab(self.concurrency_locks, 'Блокировки')
-        self.concurrency_results.addTab(self.concurrency_details, 'Итог и данные')
+        self.concurrency_results.addTab(self.concurrency_commands, tr('Команды'))
+        self.concurrency_results.addTab(self.concurrency_locks, tr('Блокировки'))
+        self.concurrency_results.addTab(self.concurrency_details, tr('Итог и данные'))
         lower.addWidget(self.concurrency_results)
         lower.setStretchFactor(1, 2)
         split.addWidget(lower)
@@ -101,26 +102,26 @@ class TransactionConcurrencyMixin:
         self.concurrency_scroll.setWidget(split)
         layout.addWidget(self.concurrency_scroll, 1)
         row = QHBoxLayout()
-        row.addWidget(QLabel('Эталон:'))
+        row.addWidget(QLabel(tr('Эталон:')))
         self.concurrency_reference = QLineEdit()
-        self.concurrency_reference.setPlaceholderText('Отдельный лабораторный эталон')
+        self.concurrency_reference.setPlaceholderText(tr('Отдельный лабораторный эталон'))
         row.addWidget(self.concurrency_reference, 1)
-        row.addWidget(QLabel('Лимит, мс:'))
+        row.addWidget(QLabel(tr('Лимит, мс:')))
         self.concurrency_timeout = QSpinBox()
         self.concurrency_timeout.setRange(500, 10000)
         self.concurrency_timeout.setValue(5000)
         row.addWidget(self.concurrency_timeout)
-        self.concurrency_confirm = QCheckBox('Разрешаю одноразовые копии')
+        self.concurrency_confirm = QCheckBox(tr('Разрешаю одноразовые копии'))
         row.addWidget(self.concurrency_confirm)
         layout.addLayout(row)
         row = QHBoxLayout()
-        self.concurrency_run_button = QPushButton('Проверить две сессии на копии')
+        self.concurrency_run_button = QPushButton(tr('Проверить две сессии на копии'))
         self.concurrency_run_button.setObjectName('primaryButton')
-        self.concurrency_save_button = QPushButton('Сохранить результат JSON')
+        self.concurrency_save_button = QPushButton(tr('Сохранить результат JSON'))
         row.addWidget(self.concurrency_run_button, 1)
         row.addWidget(self.concurrency_save_button)
         layout.addLayout(row)
-        self.concurrency_status = QLabel('Загрузите два SQL-блока и расписание. Уровни изоляции задаются в BEGIN каждой сессии.')
+        self.concurrency_status = QLabel(tr('Загрузите два SQL-блока и расписание. Уровни изоляции задаются в BEGIN каждой сессии.'))
         self.concurrency_status.setTextFormat(Qt.TextFormat.PlainText)
         self.concurrency_status.setWordWrap(True)
         layout.addWidget(self.concurrency_status)
@@ -140,12 +141,12 @@ class TransactionConcurrencyMixin:
         self.concurrency_lower.setVisible(mode != 'sql')
 
     def _load_concurrency_sql(self, editor):
-        filename, _ = QFileDialog.getOpenFileName(self, 'SQL сессии', '', 'SQL (*.sql)')
+        filename, _ = QFileDialog.getOpenFileName(self, tr('SQL сессии'), '', 'SQL (*.sql)')
         if filename:
             try:
                 p = Path(filename)
                 if p.stat().st_size > 200000:
-                    raise ValueError('SQL-файл слишком большой.')
+                    raise ValueError(tr('SQL-файл слишком большой.'))
                 editor.setPlainText(p.read_text(encoding='utf-8-sig'))
             except (OSError, ValueError) as exc:
                 self.concurrency_status.setText(str(exc))
@@ -161,7 +162,7 @@ class TransactionConcurrencyMixin:
             path = resource_root() / 'examples/transactions/university-concurrency.json'
             example = json.loads(path.read_text(encoding='utf-8'))[self.concurrency_example.currentData()]
             if any(e.toPlainText().strip() for e in (self.concurrency_a, self.concurrency_b, self.concurrency_schedule)):
-                if QMessageBox.question(self, 'Загрузить пример', 'Заменить тексты A, B и расписание примером для схемы university?',
+                if QMessageBox.question(self, tr('Загрузить пример'), tr('Заменить тексты A, B и расписание примером для схемы university?'),
                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                     return
             self.concurrency_a.setPlainText(example['sql_a'])
@@ -169,7 +170,7 @@ class TransactionConcurrencyMixin:
             self.concurrency_schedule.setPlainText(example['schedule'])
             self.concurrency_status.setText(example['description'])
         except (OSError, ValueError, KeyError) as exc:
-            self.concurrency_status.setText('Пример не загружен: ' + str(exc))
+            self.concurrency_status.setText(tr('Пример не загружен: ') + str(exc))
 
     def _clear_concurrency(self, *_):
         if not hasattr(self, 'concurrency_run_button'):
@@ -178,7 +179,7 @@ class TransactionConcurrencyMixin:
         self.concurrency_commands.setRowCount(0)
         self.concurrency_locks.setRowCount(0)
         self.concurrency_details.clear()
-        self.concurrency_status.setText('Входные данные изменены; требуется новый прогон двух сессий.')
+        self.concurrency_status.setText(tr('Входные данные изменены; требуется новый прогон двух сессий.'))
         self._sync_concurrency_controls()
 
     def _sync_concurrency_controls(self):
@@ -212,10 +213,8 @@ class TransactionConcurrencyMixin:
         except ValueError as exc:
             self.concurrency_status.setText(str(exc))
             return
-        if QMessageBox.question(self, 'Две сессии на одноразовой копии',
-                f'Сервер {settings.host}:{settings.port}; эталон {reference}.\n'
-                f'A и B исполнят SQL на общей новой копии, включая COMMIT. Будут созданы и удалены две собственные БД. '
-                f'Лимит команды {limit} мс; общий бюджет 120 с. Продолжить?',
+        if QMessageBox.question(self, tr('Две сессии на одноразовой копии'),
+                tr('Сервер {0}:{1}; эталон {2}.\nA и B исполнят SQL на общей новой копии, включая COMMIT. Будут созданы и удалены две собственные БД. Лимит команды {3} мс; общий бюджет 120 с. Продолжить?', settings.host, settings.port, reference, limit),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
         from .desktop import ARTIFACT_ROOT, Worker
@@ -244,11 +243,11 @@ class TransactionConcurrencyMixin:
             current = None
             expected = None
         if snapshot != current or report.request_digest != expected or report.reference_database != snapshot[4]:
-            self.concurrency_status.setText('Устаревший результат не присоединён. Удаление копий: ' + str(report.cleanup_verified))
+            self.concurrency_status.setText(tr('Устаревший результат не присоединён. Удаление копий: ') + str(report.cleanup_verified))
         else:
             self.transaction_concurrency_report = report
             values = []
-            statuses = {'completed': 'выполнено', 'skipped': 'пропущено после отмены', 'conflict': 'конфликт', 'error': 'ошибка'}
+            statuses = {'completed': tr('выполнено'), 'skipped': tr('пропущено после отмены'), 'conflict': tr('конфликт'), 'error': tr('ошибка')}
             for session in report.sessions:
                 for c in session.commands:
                     values.append((f'{session.label} / {c.number}', c.kind.upper(), statuses[c.status],
@@ -263,31 +262,31 @@ class TransactionConcurrencyMixin:
                         str(item.samples), f'{item.first_ms:.1f}–{item.last_ms:.1f}')):
                     self.concurrency_locks.setItem(row, col, QTableWidgetItem(value))
             lines = []
-            outcomes = {'committed': 'COMMIT выполнен', 'rolled_back': 'ROLLBACK выполнен',
-                'aborted': 'отменена после ошибки', 'interrupted': 'прервана; подключение закрыто с откатом'}
+            outcomes = {'committed': tr('COMMIT выполнен'), 'rolled_back': tr('ROLLBACK выполнен'),
+                'aborted': tr('отменена после ошибки'), 'interrupted': tr('прервана; подключение закрыто с откатом')}
             for session in report.sessions:
-                lines.append(f'{session.label}: {outcomes[session.outcome]}; от BEGIN до завершения {session.client_ms:.2f} мс.')
+                lines.append(tr('{0}: {1}; от BEGIN до завершения {2:.2f} мс.', session.label, outcomes[session.outcome], session.client_ms))
                 if session.transaction_options:
                     lines.append(session.transaction_options.description)
                 for command in session.commands:
                     if command.result_sha256:
-                        lines.append(f'{session.label}/{command.number}: {command.row_count} строк; хеш {command.result_sha256}')
+                        lines.append(tr('{0}/{1}: {2} строк; хеш {3}', session.label, command.number, command.row_count, command.result_sha256))
             for table in report.final_state:
-                lines.append(f'Итог {table.table}: {table.rows} строк; хеш {table.sha256}')
+                lines.append(tr('Итог {0}: {1} строк; хеш {2}', table.table, table.rows, table.sha256))
             for sequence in report.final_sequences:
-                lines.append(f'Итог последовательности {sequence.sequence}: хеш {sequence.sha256}')
+                lines.append(tr('Итог последовательности {0}: хеш {1}', sequence.sequence, sequence.sha256))
             lines.extend(report.reasons)
-            lines.extend(('Итоговые таблицы и последовательности зафиксированы: ' + str(bool(report.final_state)),
-                'Сохранены хеши результатов; соответствие бизнес-правилам и эквивалентность изоляций не проверялись.',
-                'Интервалы блокировок — точки наблюдения, а не точная сумма времени ожидания.',
-                'Удаление копий: ' + str(report.cleanup_verified), 'Оставшиеся копии: ' + ', '.join(report.leftover_databases)))
+            lines.extend((tr('Итоговые таблицы и последовательности зафиксированы: ') + str(bool(report.final_state)),
+                tr('Сохранены хеши результатов; соответствие бизнес-правилам и эквивалентность изоляций не проверялись.'),
+                tr('Интервалы блокировок — точки наблюдения, а не точная сумма времени ожидания.'),
+                tr('Удаление копий: ') + str(report.cleanup_verified), tr('Оставшиеся копии: ') + ', '.join(report.leftover_databases)))
             self.concurrency_details.setPlainText('\n'.join(lines))
-            title = {'completed': 'Сценарий выполнен', 'error': 'Сценарий завершился ошибкой',
-                'cancelled': 'Сценарий отменён', 'declined': 'Сценарий не допущен'}[report.status]
+            title = {'completed': tr('Сценарий выполнен'), 'error': tr('Сценарий завершился ошибкой'),
+                'cancelled': tr('Сценарий отменён'), 'declined': tr('Сценарий не допущен')}[report.status]
             states = sorted({c.sqlstate for s in report.sessions for c in s.commands if c.sqlstate})
             self.concurrency_status.setText(title + ('. SQLSTATE: ' + ', '.join(states) if states else '')
                 + ('. ' + report.reasons[0] if report.status != 'completed' and report.reasons else '')
-                + ('. Копии удалены.' if report.cleanup_verified else '. Удаление копий НЕ подтверждено: ' + ', '.join(report.leftover_databases)))
+                + (tr('. Копии удалены.') if report.cleanup_verified else tr('. Удаление копий НЕ подтверждено: ') + ', '.join(report.leftover_databases)))
             if report.locks:
                 self.concurrency_results.setCurrentWidget(self.concurrency_locks)
         self.transaction_status.setText(self.concurrency_status.text())
@@ -295,19 +294,19 @@ class TransactionConcurrencyMixin:
 
     def _concurrency_failed(self, message):
         self._transaction_control = None
-        self.concurrency_status.setText('Неожиданная ошибка; удаление копий НЕ подтверждено. ' + message)
+        self.concurrency_status.setText(tr('Неожиданная ошибка; удаление копий НЕ подтверждено. ') + message)
         self.transaction_status.setText(self.concurrency_status.text())
         self._set_query_actions_enabled(True)
 
     def _show_concurrency(self):
-        self.transaction_details.setPlainText(self.concurrency_details.toPlainText() or 'Две сессии: результата пока нет.')
+        self.transaction_details.setPlainText(self.concurrency_details.toPlainText() or tr('Две сессии: результата пока нет.'))
 
     def _save_concurrency(self):
         if self.transaction_concurrency_report is None:
             return
-        filename, _ = QFileDialog.getSaveFileName(self, 'Результат двух сессий', 'concurrency-result.json', 'JSON (*.json)')
+        filename, _ = QFileDialog.getSaveFileName(self, tr('Результат двух сессий'), 'concurrency-result.json', 'JSON (*.json)')
         if filename:
             try:
                 Path(filename).write_text(json.dumps(asdict(self.transaction_concurrency_report), ensure_ascii=False, indent=2), encoding='utf-8')
             except OSError as exc:
-                self.concurrency_status.setText('Не удалось сохранить результат: ' + str(exc))
+                self.concurrency_status.setText(tr('Не удалось сохранить результат: ') + str(exc))

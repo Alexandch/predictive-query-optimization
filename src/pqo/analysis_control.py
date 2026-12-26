@@ -3,6 +3,8 @@
 from contextlib import contextmanager
 from threading import Event, Thread
 
+from .i18n import tr
+
 
 class AnalysisCancelled(RuntimeError):
     pass
@@ -18,7 +20,7 @@ class AnalysisControl:
 
     def check(self):
         if self.cancelled.is_set():
-            raise AnalysisCancelled("Анализ отменён пользователем; пробные изменения откачены.")
+            raise AnalysisCancelled(tr("Анализ отменён пользователем; пробные изменения откачены."))
 
     def report(self, message):
         self.check()

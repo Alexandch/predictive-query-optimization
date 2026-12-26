@@ -13,6 +13,7 @@ import time
 import psycopg
 from psycopg import sql
 
+from .i18n import tr
 from .analysis_control import AnalysisCancelled, AnalysisControl
 from .connections import password_failure
 from .transaction_comparison import source_context_digest, sql_digest
@@ -88,7 +89,7 @@ class ConcurrentReplay:
 def prepare_schedule(text, programs):
     """A 1 / B END run to completion; '&' dispatches; WAIT joins or sees a lock."""
     if not isinstance(text, str) or len(text) > 4000:
-        raise ValueError('Расписание: не более 4000 символов.')
+        raise ValueError(tr('Расписание: не более 4000 символов.'))
     steps, next_number, pending, ended = [], {'A': 1, 'B': 1}, set(), set()
     for line in text.splitlines():
         line = line.split('#', 1)[0].strip().upper()
@@ -96,48 +97,48 @@ def prepare_schedule(text, programs):
             continue
         match = re.fullmatch(r'WAIT\s+([AB])(\s+LOCK)?|([AB])\s+(END|[1-9][0-9]?)(\s*&)?', line)
         if match is None:
-            raise ValueError('Шаг расписания: A 1, B END, A 2 &, WAIT A или WAIT A LOCK.')
+            raise ValueError(tr('Шаг расписания: A 1, B END, A 2 &, WAIT A или WAIT A LOCK.'))
         if match[1]:
             label, command = match[1], 'LOCK' if match[2] else 'WAIT'
             if label not in pending:
-                raise ValueError('WAIT требует незавершённого фонового шага той же сессии.')
+                raise ValueError(tr('WAIT требует незавершённого фонового шага той же сессии.'))
             if command == 'WAIT':
                 pending.remove(label)
             steps.append(ScheduleStep(label, command))
             continue
         label, value, background = match[3], match[4], bool(match[5])
         if label in pending or label in ended:
-            raise ValueError('Дождитесь фонового шага; после END новые команды сессии запрещены.')
+            raise ValueError(tr('Дождитесь фонового шага; после END новые команды сессии запрещены.'))
         size = len(programs[label].commands)
         command = value if value == 'END' else int(value)
         if command == 'END':
             if next_number[label] != size + 1:
-                raise ValueError('END допускается только после всех команд сессии.')
+                raise ValueError(tr('END допускается только после всех команд сессии.'))
             ended.add(label)
         elif command != next_number[label] or command > size:
-            raise ValueError('Команды каждой сессии выполняются по номеру, ровно один раз, без пропусков.')
+            raise ValueError(tr('Команды каждой сессии выполняются по номеру, ровно один раз, без пропусков.'))
         else:
             next_number[label] += 1
         if background:
             pending.add(label)
         steps.append(ScheduleStep(label, command, background))
     if len(steps) > 100 or ended != {'A', 'B'} or pending:
-        raise ValueError('Нужны END обеих сессий и WAIT всех фоновых шагов; не более 100 шагов.')
+        raise ValueError(tr('Нужны END обеих сессий и WAIT всех фоновых шагов; не более 100 шагов.'))
     return tuple(steps)
 
 
 def prepare_concurrent(text_a, text_b, schedule, settings):
     if any(not isinstance(text, str) for text in (text_a, text_b)):
-        raise ValueError('Нужны два текстовых SQL-блока.')
+        raise ValueError(tr('Нужны два текстовых SQL-блока.'))
     try:
         programs = {'A': prepare_replay(text_a, settings), 'B': prepare_replay(text_b, settings)}
     except ValueError as exc:
         raise ValueError(str(exc)) from None
     except Exception:
-        raise ValueError('Не удалось разобрать SQL сессий; ничего не выполнялось.') from None
+        raise ValueError(tr('Не удалось разобрать SQL сессий; ничего не выполнялось.')) from None
     role_flags = [any(command.kind == 'set_role' for command in p.commands) for p in programs.values()]
     if role_flags[0] != role_flags[1]:
-        raise ValueError('Если задан SET LOCAL ROLE, укажите явную роль в обеих сессиях.')
+        raise ValueError(tr('Если задан SET LOCAL ROLE, укажите явную роль в обеих сессиях.'))
     steps = prepare_schedule(schedule, programs)
     return programs, steps
 
@@ -145,7 +146,7 @@ def prepare_concurrent(text_a, text_b, schedule, settings):
 def concurrency_request_digest(text_a, text_b, schedule, settings, reference, statement_ms):
     programs, steps = prepare_concurrent(text_a, text_b, schedule, settings)
     if type(statement_ms) is not int or not 500 <= statement_ms <= 10000:
-        raise ValueError('Лимит команды: от 500 до 10000 мс.')
+        raise ValueError(tr('Лимит команды: от 500 до 10000 мс.'))
     payload = ('concurrency-v1', sql_digest(text_a), sql_digest(text_b), [asdict(s) for s in steps],
         source_context_digest(settings), reference, statement_ms)
     return sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
@@ -179,12 +180,12 @@ class _Session:
                 self.observed = read_transaction_options(self.connection)
                 expected = self.program.effective_options
                 if any(v is not None and v != getattr(self.observed, k) for k, v in vars(expected).items()):
-                    raise RuntimeError('Фактическая изоляция/режим сессии не соответствует SQL.')
+                    raise RuntimeError(tr('Фактическая изоляция/режим сессии не соответствует SQL.'))
             cursor = self.connection.execute(command.sql if command else self.program.ending.upper())
             columns = tuple((c.name, c.type_code) for c in cursor.description) if cursor.description else ()
             rows = cursor.fetchmany(10001) if columns else None
             if cursor.rowcount > 10000 or rows is not None and len(rows) > 10000:
-                raise ValueError('Команда превысила лимит 10000 возвращённых/затронутых строк.')
+                raise ValueError(tr('Команда превысила лимит 10000 возвращённых/затронутых строк.'))
             self.commands.append(ConcurrentCommand(number, kind, 'completed', (time.perf_counter() - before) * 1000,
                 0 if kind in CONTROL_KINDS or kind == 'call' or command is None else cursor.rowcount, columns,
                 result_digest(rows, command.ordered) if rows is not None else None))
@@ -223,7 +224,7 @@ def _execute_schedule(settings, database, programs, steps, statement_ms, deadlin
         def check():
             control.check()
             if time.monotonic() > deadline:
-                raise TimeoutError('Бюджет параллельного сценария исчерпан.')
+                raise TimeoutError(tr('Бюджет параллельного сценария исчерпан.'))
 
         def observe():
             check()
@@ -254,16 +255,16 @@ def _execute_schedule(settings, database, programs, steps, statement_ms, deadlin
                 if future.done():
                     future.result()
                     if lock:
-                        raise ValueError('Ожидаемая блокировка не наблюдалась: фоновый шаг уже завершился. Измените расписание.')
+                        raise ValueError(tr('Ожидаемая блокировка не наблюдалась: фоновый шаг уже завершился. Измените расписание.'))
                     futures.pop(label)
                     return
                 if time.monotonic() > until:
-                    raise TimeoutError('Фоновый шаг не завершился в заданный срок.')
+                    raise TimeoutError(tr('Фоновый шаг не завершился в заданный срок.'))
                 time.sleep(.02)
 
         for step in steps:
             check()
-            control.report(f'Две сессии: {step.session} {step.command}' + (' в фоне…' if step.background else '…'))
+            control.report(tr('Две сессии: {0} {1}', step.session, step.command) + (tr(' в фоне…') if step.background else '…'))
             if step.command in {'WAIT', 'LOCK'}:
                 wait(step.session, step.command == 'LOCK')
             else:
@@ -304,13 +305,13 @@ def run_concurrent_transactions(text_a, text_b, schedule, settings, reference_da
     status, reasons = 'error', []
     evidence = {}
     try:
-        control.report('Проверка каталогов эталона для обеих сессий…')
+        control.report(tr('Проверка каталогов эталона для обеих сессий…'))
         with psycopg.connect(**_kwargs(settings, reference_database), autocommit=True) as reference, control.monitor(reference):
             with reference.transaction(force_rollback=True):
                 reference.execute('SET TRANSACTION READ ONLY')
                 _timeout(reference, deadline, settings)
                 if reference.execute('SELECT pg_catalog.pg_database_size(current_database())').fetchone()[0] > MAX_DATABASE_BYTES:
-                    raise ValueError('Лабораторный эталон больше 256 МиБ.')
+                    raise ValueError(tr('Лабораторный эталон больше 256 МиБ.'))
                 replay_catalog(reference, settings, combined)
                 defaults = read_transaction_options(reference, defaults=True)
         programs = {label: replace(p, options=p.options.resolve(defaults)) for label, p in programs.items()}
@@ -321,32 +322,32 @@ def run_concurrent_transactions(text_a, text_b, schedule, settings, reference_da
             initial = state_digest(connection, tables, settings, deadline, control)
             initial_sequences = sequence_digest(connection, tables, settings, deadline, control)
         sessions, locks = _execute_schedule(settings, database, programs, steps, statement_ms, deadline, control, evidence)
-        control.report('Обе сессии закрыты. Снимок итоговых таблиц и последовательностей…')
+        control.report(tr('Обе сессии закрыты. Снимок итоговых таблиц и последовательностей…'))
         with psycopg.connect(**_kwargs(settings, database), autocommit=True) as connection, control.monitor(connection):
             final = state_digest(connection, tables, settings, deadline, control)
             final_sequences = sequence_digest(connection, tables, settings, deadline, control)
         status = 'error' if any(c.status == 'error' for s in sessions for c in s.commands) else 'completed'
         states = sorted({c.sqlstate for s in sessions for c in s.commands if c.sqlstate})
         if states:
-            reasons.append('Зафиксированы SQLSTATE: ' + ', '.join(states) + '. Автоматических повторов не было.')
-        reasons.append('Блокировки между A и B наблюдались.' if locks else 'Блокировки между A и B не наблюдались; короткие ожидания могли не попасть в выборку.')
+            reasons.append(tr('Зафиксированы SQLSTATE: ') + ', '.join(states) + tr('. Автоматических повторов не было.'))
+        reasons.append(tr('Блокировки между A и B наблюдались.') if locks else tr('Блокировки между A и B не наблюдались; короткие ожидания могли не попасть в выборку.'))
     except AnalysisCancelled:
         status = 'cancelled'
-        reasons.append('Сценарий отменён; сессии закрыты. Результат выполнения не считается полным.')
+        reasons.append(tr('Сценарий отменён; сессии закрыты. Результат выполнения не считается полным.'))
     except Exception as exc:
         status = 'declined' if isinstance(exc, ValueError) and not evidence else 'error'
         auth = password_failure(exc) if isinstance(exc, psycopg.OperationalError) else None
-        reasons.append('Пароль не введён. Введите его в настройках текущего подключения и повторите проверку.' if auth == 'missing'
-            else 'PostgreSQL отклонил пароль. Проверьте пароль текущего подключения в настройках.' if auth == 'invalid'
+        reasons.append(tr('Пароль не введён. Введите его в настройках текущего подключения и повторите проверку.') if auth == 'missing'
+            else tr('PostgreSQL отклонил пароль. Проверьте пароль текущего подключения в настройках.') if auth == 'invalid'
             else str(exc) if isinstance(exc, (ValueError, RuntimeError, TimeoutError)) else
-            f'{type(exc).__name__}, SQLSTATE={getattr(exc, "sqlstate", None)}; сценарий остановлен.')
+            tr('{0}, SQLSTATE={1}; сценарий остановлен.', type(exc).__name__, getattr(exc, "sqlstate", None)))
     finally:
         cleanup, leftovers = scratch.finish()
     sessions, locks = evidence.get('sessions', sessions), evidence.get('locks', locks)
     if not cleanup:
         status = 'error' if status == 'completed' else status
-        reasons.append('Удаление всех собственных копий не подтверждено; проверьте перечисленные имена.')
-    reasons.append('Время включает заданные расписанием паузы. Это один сценарий двух сессий, без вывода об оптимальном уровне изоляции или эквивалентности изменений.')
+        reasons.append(tr('Удаление всех собственных копий не подтверждено; проверьте перечисленные имена.'))
+    reasons.append(tr('Время включает заданные расписанием паузы. Это один сценарий двух сессий, без вывода об оптимальном уровне изоляции или эквивалентности изменений.'))
     return ConcurrentReplay(status, reference_database, digest, steps, sessions, locks, initial, final,
         initial_sequences, final_sequences, cleanup, tuple(scratch.created), leftovers, tuple(reasons),
         str(scratch.manifest) if scratch.manifest else None)

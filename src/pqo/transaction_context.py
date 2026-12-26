@@ -6,6 +6,8 @@ from sqlglot import Dialect, exp
 from sqlglot.errors import TokenError
 from sqlglot.tokens import TokenType
 
+from .i18n import tr
+
 
 ISOLATION_LEVELS = frozenset({'READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'})
 CONTEXT_KINDS = frozenset({'set_transaction', 'set_role'})
@@ -27,9 +29,9 @@ class TransactionOptions:
 
     def __post_init__(self):
         if self.isolation_level is not None and self.isolation_level not in ISOLATION_LEVELS:
-            raise ValueError('Неизвестный уровень изоляции PostgreSQL.')
+            raise ValueError(tr('Неизвестный уровень изоляции PostgreSQL.'))
         if any(value is not None and type(value) is not bool for value in (self.read_only, self.deferrable)):
-            raise ValueError('Режимы транзакции должны быть логическими значениями.')
+            raise ValueError(tr('Режимы транзакции должны быть логическими значениями.'))
 
     def overlay(self, other):
         return replace(self, **{key: value for key, value in vars(other).items() if value is not None})
@@ -51,14 +53,14 @@ class TransactionOptions:
 
     @property
     def description(self):
-        level = self.isolation_level or 'по умолчанию эталона'
+        level = self.isolation_level or tr('по умолчанию эталона')
         if self.isolation_level == 'READ UNCOMMITTED':
-            level += ' (видимость как READ COMMITTED в PostgreSQL)'
-        access = 'по умолчанию' if self.read_only is None else 'READ ONLY' if self.read_only else 'READ WRITE'
-        deferred = 'по умолчанию' if self.deferrable is None else 'да' if self.deferrable else 'нет'
+            level += tr(' (видимость как READ COMMITTED в PostgreSQL)')
+        access = tr('по умолчанию') if self.read_only is None else 'READ ONLY' if self.read_only else 'READ WRITE'
+        deferred = tr('по умолчанию') if self.deferrable is None else tr('да') if self.deferrable else tr('нет')
         if self.deferrable and not (self.isolation_level=='SERIALIZABLE' and self.read_only):
-            deferred += ' (влияет только на SERIALIZABLE READ ONLY)'
-        return f'Изоляция: {level}; доступ: {access}; DEFERRABLE: {deferred}.'
+            deferred += tr(' (влияет только на SERIALIZABLE READ ONLY)')
+        return tr('Изоляция: {0}; доступ: {1}; DEFERRABLE: {2}.', level, access, deferred)
 
 
 @dataclass(frozen=True)
@@ -83,7 +85,7 @@ def split_transaction_sql(text):
     try:
         tokens = _POSTGRES.tokenize(text)
     except TokenError:
-        raise ValueError('Не удалось разобрать SQL транзакции; ничего не выполнялось.') from None
+        raise ValueError(tr('Не удалось разобрать SQL транзакции; ничего не выполнялось.')) from None
     statements, current = [], []
     for token in tokens:
         if token.token_type == TokenType.SEMICOLON:
@@ -100,7 +102,7 @@ def split_transaction_sql(text):
 def _words(tokens):
     if any(token.token_type not in _CONTROL_WORD_TOKENS
             or not re.fullmatch(r'[A-Za-z]+|,', token.text) for token in tokens):
-        raise ValueError('Некорректные параметры управляющей команды транзакции.')
+        raise ValueError(tr('Некорректные параметры управляющей команды транзакции.'))
     return [token.text.upper() for token in tokens]
 
 
@@ -113,16 +115,16 @@ def _options(tokens):
     while position < len(words):
         match = next((item for item in choices if tuple(words[position:position+len(item[0])]) == item[0]), None)
         if match is None or match[1] in values:
-            raise ValueError('Неизвестный или повторный режим транзакции; SNAPSHOT/SESSION не поддерживаются.')
+            raise ValueError(tr('Неизвестный или повторный режим транзакции; SNAPSHOT/SESSION не поддерживаются.'))
         phrase, key, value = match
         values[key] = value
         position += len(phrase)
         if position < len(words) and words[position] == ',':
             position += 1
             if position == len(words):
-                raise ValueError('После запятой нужен режим транзакции.')
+                raise ValueError(tr('После запятой нужен режим транзакции.'))
     if not values:
-        raise ValueError('Не заданы параметры SET TRANSACTION.')
+        raise ValueError(tr('Не заданы параметры SET TRANSACTION.'))
     return TransactionOptions(**values)
 
 
@@ -149,7 +151,7 @@ def parse_transaction_control(text):
     if (first == 'SET' and len(tokens) >= 3 and [token.text.upper() for token in tokens[1:3]] == ['LOCAL', 'ROLE']
             and all(token.token_type not in {TokenType.STRING, TokenType.IDENTIFIER} for token in tokens[:3])):
         if len(tokens) != 4 or tokens[3].token_type not in {TokenType.VAR, TokenType.IDENTIFIER} or not _NAME.fullmatch(tokens[3].text):
-            raise ValueError('SET LOCAL ROLE требует одно явное имя лабораторной роли.')
+            raise ValueError(tr('SET LOCAL ROLE требует одно явное имя лабораторной роли.'))
         token = tokens[3]
         name = token.text if token.token_type == TokenType.IDENTIFIER else token.text.lower()
         identifier = exp.Identifier(this=name, quoted=True).sql(dialect='postgres')
@@ -165,7 +167,7 @@ def parse_transaction_control(text):
         if len(words)==1 or len(words)==2 and words[1] in {'WORK','TRANSACTION'}:
             kind = 'commit' if first in {'COMMIT','END'} else 'rollback'
             return TransactionControl(kind,kind.upper())
-        raise ValueError('CHAIN, вложенные транзакции и дополнительные параметры завершения не поддерживаются.')
+        raise ValueError(tr('CHAIN, вложенные транзакции и дополнительные параметры завершения не поддерживаются.'))
     if first in {'SAVEPOINT','RELEASE'}:
         position = 2 if first=='RELEASE' and len(tokens)>1 and tokens[1].text.upper()=='SAVEPOINT' else 1
         return _savepoint_control('savepoint' if first=='SAVEPOINT' else 'release',tokens,position)
@@ -175,10 +177,10 @@ def parse_transaction_control(text):
 def _savepoint_control(kind, tokens, position):
     _words(tokens[:position])
     if len(tokens)!=position+1 or tokens[position].token_type not in {TokenType.VAR,TokenType.IDENTIFIER}:
-        raise ValueError('Нужно одно простое имя точки сохранения.')
+        raise ValueError(tr('Нужно одно простое имя точки сохранения.'))
     token = tokens[position]
     if not _NAME.fullmatch(token.text):
-        raise ValueError('Имя точки сохранения: до 63 ASCII-символов.')
+        raise ValueError(tr('Имя точки сохранения: до 63 ASCII-символов.'))
     quoted = token.token_type == TokenType.IDENTIFIER
     name = token.text if quoted else token.text.lower()
     identifier = exp.Identifier(this=name,quoted=quoted).sql(dialect='postgres')
@@ -192,5 +194,5 @@ def read_transaction_options(connection, *, defaults=False):
     level = connection.execute('SHOW '+prefix+'isolation').fetchone()[0].upper()
     flags = [connection.execute('SHOW '+prefix+name).fetchone()[0] for name in ('read_only','deferrable')]
     if any(flag not in ('on','off') for flag in flags):
-        raise RuntimeError('PostgreSQL вернул неизвестный режим транзакции.')
+        raise RuntimeError(tr('PostgreSQL вернул неизвестный режим транзакции.'))
     return TransactionOptions(level,flags[0]=='on',flags[1]=='on')

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "predictive-query-optimization"
-version = "1.0.0"
+version = "1.1.0"
 license = "GPL-3.0-only"
 description = "PostgreSQL query-time prediction and index recommendation system"
 requires-python = ">=3.11"

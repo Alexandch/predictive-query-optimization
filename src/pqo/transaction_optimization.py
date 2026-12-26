@@ -8,6 +8,7 @@ import time
 
 import psycopg
 
+from .i18n import tr
 from .analysis_control import AnalysisCancelled, AnalysisControl
 from .index_actions import IndexAction, IndexActionKind
 from .transaction_comparison import source_context_digest, sql_digest
@@ -107,7 +108,7 @@ def select_best_variant(variants, comparable, policy):
             "inconclusive",
             None,
             (),
-            ("Общая исходная точка, полные прогоны или очистка не подтверждены.",),
+            (tr("Общая исходная точка, полные прогоны или очистка не подтверждены."),),
         )
     reports = {x.kind: x.measurement for x in variants}
     eligible = tuple(
@@ -128,7 +129,7 @@ def select_best_variant(variants, comparable, policy):
             None,
             (),
             (
-                "Ни один вариант не прошёл все условия корректности, выигрыша и стабильности.",
+                tr("Ни один вариант не прошёл все условия корректности, выигрыша и стабильности."),
             ),
         )
     best = min(
@@ -152,7 +153,7 @@ def select_best_variant(variants, comparable, policy):
                     None,
                     eligible,
                     (
-                        "Есть полезные варианты, но устойчивый отрыв одного из них не подтверждён.",
+                        tr("Есть полезные варианты, но устойчивый отрыв одного из них не подтверждён."),
                     ),
                 )
     return (
@@ -160,7 +161,7 @@ def select_best_variant(variants, comparable, policy):
         best,
         eligible,
         (
-            "Выбран самый быстрый подтверждённый вариант; при наличии альтернатив отрыв прошёл оба порога в каждой серии.",
+            tr("Выбран самый быстрый подтверждённый вариант; при наличии альтернатив отрыв прошёл оба порога в каждой серии."),
         ),
     )
 
@@ -188,13 +189,13 @@ def run_transaction_optimization(
     )
     if type(series) is not int or not 1 <= series <= 3:
         raise ValueError(
-            "Допускается 1–3 серии; для итоговой рекомендации нужны минимум две."
+            tr("Допускается 1–3 серии; для итоговой рекомендации нужны минимум две.")
         )
     if type(phase_repetitions) is not int or phase_repetitions not in (1, 5):
-        raise ValueError("Для каждой фазы задайте один или пять прогонов.")
+        raise ValueError(tr("Для каждой фазы задайте один или пять прогонов."))
     policy = policy if policy is not None else MixedReplayPolicy()
     if not isinstance(policy, MixedReplayPolicy):
-        raise ValueError("Нужна пороговая политика, зафиксированная до запуска.")
+        raise ValueError(tr("Нужна пороговая политика, зафиксированная до запуска."))
     prepared = prepare_select_replacement(text, settings, number, variant_sql)
     actions = tuple(actions)
     if (
@@ -208,7 +209,7 @@ def run_transaction_optimization(
         or len(set(actions)) != len(actions)
     ):
         raise ValueError(
-            "Отметьте 1–2 разных CREATE-кандидата таблиц текущей транзакции."
+            tr("Отметьте 1–2 разных CREATE-кандидата таблиц текущей транзакции.")
         )
     digest = optimization_request_digest(
         text, settings, reference, number, variant_sql, actions, series, policy, phase_repetitions
@@ -220,7 +221,7 @@ def run_transaction_optimization(
     deadline = time.monotonic() + 600
     original, variant = prepared.original, prepared.variant
     try:
-        control.report("Проверка эталона и обоих вариантов SQL…")
+        control.report(tr("Проверка эталона и обоих вариантов SQL…"))
         with (
             psycopg.connect(
                 **_kwargs(settings, reference), autocommit=True
@@ -237,14 +238,14 @@ def run_transaction_optimization(
                     > MAX_DATABASE_BYTES
                 ):
                     raise ValueError(
-                        "Лабораторная БД больше 256 МиБ; сравнение не запускается."
+                        tr("Лабораторная БД больше 256 МиБ; сравнение не запускается.")
                     )
                 replay_catalog(connection, settings, original)
                 replay_catalog(connection, settings, variant)
                 defaults = read_transaction_options(connection, defaults=True)
         original = replace(original, options=original.options.resolve(defaults))
         variant = replace(variant, options=variant.options.resolve(defaults))
-        control.report("Создаю единый закрытый снимок для четырёх вариантов…")
+        control.report(tr("Создаю единый закрытый снимок для четырёх вариантов…"))
         seed = scratch.create(
             reference, enabled=False, deadline=deadline, control=control
         )
@@ -253,7 +254,7 @@ def run_transaction_optimization(
 
         def measure(kind, iteration):
             control.report(
-                f"Прогон {len(observations) + 1} из {total}  ·  Серия {iteration}  ·  {TITLES[kind]}"
+                tr('Прогон {0} из {1}  ·  Серия {2}  ·  {3}', len(observations) + 1, total, iteration, tr(TITLES[kind]))
             )
             database = scratch.create(
                 seed, enabled=True, deadline=deadline, control=control
@@ -273,7 +274,7 @@ def run_transaction_optimization(
             observations.append(OptimizationObservation(kind, sample))
             if not scratch.remove(database):
                 raise RuntimeError(
-                    "Удаление текущей копии не подтверждено; сравнение остановлено."
+                    tr("Удаление текущей копии не подтверждено; сравнение остановлено.")
                 )
             return sample
 
@@ -292,19 +293,19 @@ def run_transaction_optimization(
         status = "completed"
     except AnalysisCancelled:
         status = "cancelled"
-        reasons.append("Сравнение отменено; положительный итог не формируется.")
+        reasons.append(tr("Сравнение отменено; положительный итог не формируется."))
     except Exception as exc:
         status = "declined" if isinstance(exc, ValueError) else "error"
         reasons.append(
             str(exc)
             if isinstance(exc, (ValueError, RuntimeError, TimeoutError))
-            else f"{type(exc).__name__}, SQLSTATE={getattr(exc, 'sqlstate', None)}; сравнение остановлено."
+            else tr('{0}, SQLSTATE={1}; сравнение остановлено.', type(exc).__name__, getattr(exc, 'sqlstate', None))
         )
     finally:
         cleanup, leftovers = scratch.finish()
     if not cleanup:
         status = "error"
-        reasons.append("Удаление всех одноразовых БД не подтверждено.")
+        reasons.append(tr("Удаление всех одноразовых БД не подтверждено."))
     # Compare all baseline states/results, not only each adjacent triple.
     baselines = tuple(
         replace(x.sample, series=1, phase="A1")

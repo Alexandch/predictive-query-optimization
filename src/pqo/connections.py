@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 import json
 import uuid
+from .i18n import tr
 from .config import DatabaseSettings
 
 PROFILE_KEY = "connection_profiles_v1"
@@ -195,7 +196,7 @@ def prepare_service_schema(settings, *, confirmed=False):
             )
         for script in scripts:
             connection.execute(script, prepare=False)
-    return f"Служебная схема pqo подготовлена в {settings.host}:{settings.port}/{settings.dbname}. Исследуемая БД не изменялась."
+    return tr('Служебная схема pqo подготовлена в {0}:{1}/{2}. Исследуемая БД не изменялась.', settings.host, settings.port, settings.dbname)
 
 
 def check_service_connection(settings):
@@ -211,9 +212,9 @@ def check_service_connection(settings):
             ) AND to_regprocedure('pqo.set_recommendation_status(bigint,text,text)') IS NOT NULL
         """).fetchone()
     return (
-        f"{database}: служебная история готова."
+        tr('{0}: служебная история готова.', database)
         if ready
-        else f"{database}: подключение работает, но служебная схема не подготовлена. Нажмите «Подготовить служебную схему»."
+        else tr('{0}: подключение работает, но служебная схема не подготовлена. Нажмите «Подготовить служебную схему».', database)
     )
 
 
@@ -232,10 +233,10 @@ def create_service_database(settings, *, confirmed=False):
         if connection.execute(
             "SELECT 1 FROM pg_database WHERE datname=%s", (settings.dbname,)
         ).fetchone():
-            return f"{settings.dbname}: база уже существует. Проверьте её и отдельно подготовьте служебную схему."
+            return tr('{0}: база уже существует. Проверьте её и отдельно подготовьте служебную схему.', settings.dbname)
         connection.execute(
             sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(
                 sql.Identifier(settings.dbname)
             )
         )
-    return f"{settings.dbname}: пустая служебная БД создана. Теперь нажмите «Подготовить служебную схему»."
+    return tr('{0}: пустая служебная БД создана. Теперь нажмите «Подготовить служебную схему».', settings.dbname)

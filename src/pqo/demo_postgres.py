@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 
+from .i18n import tr
 from .config import DatabaseSettings
 
 
@@ -26,8 +27,8 @@ def _bin_dir():
         if all((folder / (name + (".exe" if os.name == "nt" else ""))).is_file()
                for name in ("initdb", "postgres", "pg_ctl")):
             return folder
-    raise RuntimeError("Нужны серверные утилиты PostgreSQL (initdb и pg_ctl). "
-                       "Установите PostgreSQL или добавьте его каталог bin в PATH.")
+    raise RuntimeError(tr("Нужны серверные утилиты PostgreSQL (initdb и pg_ctl). "
+                       "Установите PostgreSQL или добавьте его каталог bin в PATH."))
 
 
 @contextmanager
@@ -49,10 +50,10 @@ def local_postgres():
                                   stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                                   timeout=75, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode:
-            raise RuntimeError(f"Ошибка {name}. Журнал запуска находится в {directory}")
+            raise RuntimeError(tr('Ошибка {0}. Журнал запуска находится в {1}', name, directory))
 
     try:
-        print(f"Отдельный PostgreSQL на 127.0.0.1, порт {port}. Подготовка стенда…", flush=True)
+        print(tr('Отдельный PostgreSQL на 127.0.0.1, порт {0}. Подготовка стенда…', port), flush=True)
         password_file.write_text(settings.password + "\n", encoding="ascii")
         try:
             run("initdb", "-U", settings.user, f"--pwfile={password_file}",

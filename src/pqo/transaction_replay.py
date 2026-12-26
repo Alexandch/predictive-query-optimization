@@ -16,6 +16,7 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
+from .i18n import tr
 from .analysis_control import AnalysisCancelled, AnalysisControl
 from .backend_resources import BackendResourceMonitor, BackendResources
 from .config import DatabaseSettings
@@ -105,7 +106,7 @@ def _kwargs(settings, database):
 def _timeout(connection, deadline, settings):
     remaining = int((deadline - time.monotonic()) * 1000)
     if remaining <= 0:
-        raise TimeoutError('Общий бюджет выполнения на одноразовых копиях исчерпан.')
+        raise TimeoutError(tr('Общий бюджет выполнения на одноразовых копиях исчерпан.'))
     connection.execute(sql.SQL('SET statement_timeout = {}').format(
         sql.Literal(min(30_000, max(1, settings.statement_timeout_ms), remaining))))
 
@@ -118,7 +119,7 @@ class ScratchDatabases:
     """
     def __init__(self, settings, recovery_directory=None, *, name_prefix=PREFIX):
         if not NAME.fullmatch(name_prefix) or len(name_prefix) > 31:
-            raise ValueError('Недопустимый префикс временной БД.')
+            raise ValueError(tr('Недопустимый префикс временной БД.'))
         self.settings = settings
         self.name_prefix = name_prefix
         self.created = {}
@@ -145,7 +146,7 @@ class ScratchDatabases:
         name = self.name_prefix + uuid4().hex
         with psycopg.connect(**_kwargs(self.settings, 'postgres'), autocommit=True) as connection:
             if connection.execute('SELECT 1 FROM pg_catalog.pg_database WHERE datname=%s', (name,)).fetchone():
-                raise FileExistsError('Случайное имя копии уже занято; существующая БД не изменена.')
+                raise FileExistsError(tr('Случайное имя копии уже занято; существующая БД не изменена.'))
             _timeout(connection, deadline, self.settings)
             self.created[name] = None
             self._record()  # persist intent before DDL, including ambiguous outcomes
@@ -159,7 +160,7 @@ class ScratchDatabases:
                 raise
             identity = connection.execute('SELECT oid,datdba FROM pg_catalog.pg_database WHERE datname=%s', (name,)).fetchone()
             if not identity:
-                raise RuntimeError('Не удалось установить OID созданной копии.')
+                raise RuntimeError(tr('Не удалось установить OID созданной копии.'))
             self.created[name] = tuple(identity)
             self._record()
             connection.execute(sql.SQL('REVOKE ALL ON DATABASE {} FROM PUBLIC').format(sql.Identifier(name)))
@@ -170,7 +171,7 @@ class ScratchDatabases:
 
     def remove(self, name):
         if name not in self.created or not name.startswith(self.name_prefix):
-            raise ValueError('Удаление БД, не созданной текущей пробой, запрещено.')
+            raise ValueError(tr('Удаление БД, не созданной текущей пробой, запрещено.'))
         if name in self.removed:
             return True
         try:
@@ -244,7 +245,7 @@ def state_digest(connection, tables, settings, deadline, control):
                     rows_seen += 1
                     bytes_seen += len(data)
                     if rows_seen > MAX_STATE_ROWS or bytes_seen > MAX_STATE_BYTES:
-                        raise ValueError('Снимок состояния превысил лимит 2 млн строк / 256 МиБ.')
+                        raise ValueError(tr('Снимок состояния превысил лимит 2 млн строк / 256 МиБ.'))
                     digest.update(len(data).to_bytes(8, 'big'))
                     digest.update(data)
                     if count % 2048 == 0:
@@ -280,13 +281,13 @@ def _value(value):
         return ('decimal', str(value))
     if isinstance(value, (datetime, date)):
         return (type(value).__name__, value.isoformat())
-    raise ValueError('Неподдерживаемый тип результата; эквивалентность не установлена.')
+    raise ValueError(tr('Неподдерживаемый тип результата; эквивалентность не установлена.'))
 
 
 def result_digest(rows, ordered):
     encoded = [json.dumps([_value(value) for value in row], ensure_ascii=False, separators=(',', ':')).encode('utf-8') for row in rows]
     if sum(map(len, encoded)) > 8 * 1024 * 1024:
-        raise ValueError('Результат команды превысил 8 МиБ.')
+        raise ValueError(tr('Результат команды превысил 8 МиБ.'))
     if not ordered:
         encoded.sort()  # duplicates retained, not a set
     digest = hashlib.sha256()
@@ -304,21 +305,21 @@ def _execute_program(connection, program, settings, deadline, control, *, report
     try:
         for command in program.commands:
             if report_progress:
-                control.report(f'Последовательное выполнение: {command.number} {command.kind.upper()}; только одноразовая БД…')
+                control.report(tr('Последовательное выполнение: {0} {1}; только одноразовая БД…', command.number, command.kind.upper()))
             control.check()
             _timeout(connection, deadline, settings)
             if observed is None and command.kind not in CONTEXT_KINDS:
                 observed = read_transaction_options(connection)
                 expected = program.effective_options
                 if any(value is not None and value != getattr(observed,key) for key,value in vars(expected).items()):
-                    raise RuntimeError('Режимы транзакции PostgreSQL не соответствуют заявленным; прогон остановлен.')
+                    raise RuntimeError(tr('Режимы транзакции PostgreSQL не соответствуют заявленным; прогон остановлен.'))
             before = time.perf_counter()
             cursor = connection.execute(command.sql)
             columns = tuple((column.name, column.type_code) for column in cursor.description) if cursor.description else ()
             rows = cursor.fetchmany(10001) if columns else None
             elapsed = (time.perf_counter() - before) * 1000
             if cursor.rowcount > 10000 or rows is not None and len(rows) > 10000:
-                raise ValueError('Команда превысила лимит 10000 возвращённых/затронутых строк.')
+                raise ValueError(tr('Команда превысила лимит 10000 возвращённых/затронутых строк.'))
             count = 0 if command.kind in CONTROL_KINDS or command.kind == 'call' else cursor.rowcount
             readings.append(CommandReplay(command.number, command.kind, elapsed, count, columns,
                 result_digest(rows, command.ordered) if rows is not None else None))
@@ -349,7 +350,7 @@ def _build_trial_indexes(connection, actions, settings, deadline, control):
         size += connection.execute('SELECT pg_catalog.pg_relation_size(c.oid) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=%s AND c.relname=%s',
             (action.schema_name, index_name)).fetchone()[0]
         if size > 64 * 1024 * 1024:
-            raise ValueError('Пробные индексы превысили лимит 64 МиБ после построения.')
+            raise ValueError(tr('Пробные индексы превысили лимит 64 МиБ после построения.'))
     return build_ms, size, created_indexes
 
 
@@ -360,15 +361,15 @@ def _sample(settings, database, program, actions, series, phase, deadline, contr
             connection.execute(command)
         if work_mem_kb is not None:
             if type(work_mem_kb) is not int or not 64 <= work_mem_kb <= 65536:
-                raise ValueError('work_mem для диагностики: от 64 до 65536 КиБ.')
+                raise ValueError(tr('work_mem для диагностики: от 64 до 65536 КиБ.'))
             connection.execute(sql.SQL('SET work_mem={}').format(sql.Literal(f'{work_mem_kb}kB')))
         _timeout(connection, deadline, settings)
         tables = replay_catalog(connection, settings, program)
         metadata = {(table.schema, table.name): {name for name, _ in table.columns} for table in tables}
         for action in actions:
             if not set((*action.key_columns, *action.include_columns)) <= metadata.get((action.schema_name, action.table_name), set()):
-                raise ValueError('Столбцы индекса отсутствуют в проверенной копии.')
-        control.report(f'{phase}: снимок исходного состояния одноразовой БД…')
+                raise ValueError(tr('Столбцы индекса отсутствуют в проверенной копии.'))
+        control.report(tr('{0}: снимок исходного состояния одноразовой БД…', phase))
         initial = state_digest(connection, tables, settings, deadline, control)
         initial_sequences = sequence_digest(connection,tables,settings,deadline,control)
         build_ms, size, created_indexes = 0., 0, []
@@ -381,7 +382,7 @@ def _sample(settings, database, program, actions, series, phase, deadline, contr
             backend_resources = monitor.metrics
         else:
             commands, elapsed, observed = _execute_program(connection, program, settings, deadline, control)
-        control.report(f'{phase}: проверка итоговых данных после {program.ending.upper()}…')
+        control.report(tr('{0}: проверка итоговых данных после {1}…', phase, program.ending.upper()))
         final = state_digest(connection, tables, settings, deadline, control)
         final_sequences = sequence_digest(connection,tables,settings,deadline,control)
         final_size = 0
@@ -423,7 +424,7 @@ def validate_reference(source_settings, reference_database, test_copy_confirmed,
             or not NAME.fullmatch(reference_database) or reference_database.casefold() in {
                 source_settings.dbname.casefold(), 'postgres', 'template0', 'template1'}
             or reference_database.casefold().startswith(PREFIX)):
-        raise ValueError('Нужен отдельный лабораторный эталон и явное согласие на создание/удаление одноразовых копий; исходная БД запрещена.')
+        raise ValueError(tr('Нужен отдельный лабораторный эталон и явное согласие на создание/удаление одноразовых копий; исходная БД запрещена.'))
 
 
 def run_transaction_replay(text, source_settings, reference_database, actions, *, test_copy_confirmed=False,
@@ -438,16 +439,16 @@ def run_transaction_replay(text, source_settings, reference_database, actions, *
     control.check()
     validate_reference(source_settings,reference_database,test_copy_confirmed,disposable_databases_confirmed)
     if type(series) is not int or not 1 <= series <= 3:
-        raise ValueError('Допускается 1–3 серии A1/B/A2.')
+        raise ValueError(tr('Допускается 1–3 серии A1/B/A2.'))
     program = prepare_replay(text, source_settings)
     policy = policy if policy is not None else MixedReplayPolicy()
     if not isinstance(policy,MixedReplayPolicy):
-        raise ValueError('Нужна политика MixedReplayPolicy, зафиксированная до выполнения.')
+        raise ValueError(tr('Нужна политика MixedReplayPolicy, зафиксированная до выполнения.'))
     actions = tuple(actions)
     if (not 1 <= len(actions) <= 2 or len(set(actions)) != len(actions)
             or any(not isinstance(action, IndexAction) or action.kind is not IndexActionKind.CREATE
                 or (action.schema_name, action.table_name) not in program.tables for action in actions)):
-        raise ValueError('Нужны 1–2 разных CREATE-кандидата таблиц текущей транзакции.')
+        raise ValueError(tr('Нужны 1–2 разных CREATE-кандидата таблиц текущей транзакции.'))
     request_digest = replay_request_digest(text,source_settings,reference_database,actions,series,policy)
     report = _run_disposable_programs(program,source_settings,reference_database,actions,series,control,recovery_directory)
     report = replace(report,request_digest=request_digest,policy=policy)
@@ -465,13 +466,13 @@ def _run_disposable_programs(program, source_settings, reference_database, actio
     scratch, samples, reasons = ScratchDatabases(source_settings, recovery_directory), [], []
     status, deadline = 'error', time.monotonic() + 300
     try:
-        control.report('Проверка каталогов лабораторного эталона; исходная БД не подключается…')
+        control.report(tr('Проверка каталогов лабораторного эталона; исходная БД не подключается…'))
         with psycopg.connect(**_kwargs(source_settings, reference_database), autocommit=True) as reference, control.monitor(reference):
             with reference.transaction(force_rollback=True):
                 reference.execute('SET TRANSACTION READ ONLY')
                 _timeout(reference, deadline, source_settings)
                 if reference.execute('SELECT pg_catalog.pg_database_size(current_database())').fetchone()[0] > MAX_DATABASE_BYTES:
-                    raise ValueError('Лабораторная БД больше 256 МиБ; первый режим отказывается от клонирования.')
+                    raise ValueError(tr('Лабораторная БД больше 256 МиБ; первый режим отказывается от клонирования.'))
                 replay_catalog(reference, source_settings, program)
                 if candidate_program is not None:
                     replay_catalog(reference,source_settings,candidate_program)
@@ -479,40 +480,40 @@ def _run_disposable_programs(program, source_settings, reference_database, actio
         program = replace(program,options=program.options.resolve(defaults))
         if candidate_program is not None:
             candidate_program = replace(candidate_program,options=candidate_program.options.resolve(defaults))
-        control.report('Создание закрытого эталонного снимка; CREATE может занимать до 30 с…')
+        control.report(tr('Создание закрытого эталонного снимка; CREATE может занимать до 30 с…'))
         seed = scratch.create(reference_database, enabled=False, deadline=deadline, control=control)
         for number in range(1, series + 1):
             for phase in ('A1', 'B', 'A2'):
-                control.report(f'Серия {number}, {phase}: новая одноразовая копия того же снимка…')
+                control.report(tr('Серия {0}, {1}: новая одноразовая копия того же снимка…', number, phase))
                 database = scratch.create(seed, enabled=True, deadline=deadline, control=control)
                 selected = candidate_program if phase == 'B' and candidate_program is not None else program
                 sample = _sample(source_settings, database, selected, actions, number, phase, deadline, control)
                 samples.append(sample)
                 if not scratch.remove(database):
-                    raise RuntimeError('Удаление текущей одноразовой копии не подтверждено; дальнейшие прогоны остановлены.')
+                    raise RuntimeError(tr('Удаление текущей одноразовой копии не подтверждено; дальнейшие прогоны остановлены.'))
         status = 'completed'
     except AnalysisCancelled:
         status = 'cancelled'
-        reasons.append('Операция отменена; статус удаления копий приведён отдельно, успешный откат не предполагается.')
+        reasons.append(tr('Операция отменена; статус удаления копий приведён отдельно, успешный откат не предполагается.'))
     except Exception as exc:
         status = 'declined' if isinstance(exc, ValueError) else 'error'
         # No statement text/literals or psycopg detail (which can contain row data).
         if getattr(exc,'sqlstate',None) in {'40001','40P01'}:
-            reasons.append(f'Конфликт транзакций, SQLSTATE={exc.sqlstate}; прогон остановлен без автоматического повтора. Эффект оптимизации не подтверждён.')
+            reasons.append(tr('Конфликт транзакций, SQLSTATE={0}; прогон остановлен без автоматического повтора. Эффект оптимизации не подтверждён.', exc.sqlstate))
         else:
             reasons.append(str(exc) if isinstance(exc, (ValueError, RuntimeError, TimeoutError)) else
-                f'{type(exc).__name__}, SQLSTATE={getattr(exc, "sqlstate", None)}; выполнение остановлено.')
+                tr('{0}, SQLSTATE={1}; выполнение остановлено.', type(exc).__name__, getattr(exc, "sqlstate", None)))
     finally:
         cleanup, leftovers = scratch.finish()
     initial, results, final = assess_correctness(samples, series)
     correct = status == 'completed' and initial and results and final and cleanup
     if status == 'completed' and not correct:
-        reasons.append('Исходное состояние, результаты команд или итоговые данные различаются; корректность не подтверждена.')
+        reasons.append(tr('Исходное состояние, результаты команд или итоговые данные различаются; корректность не подтверждена.'))
     if not cleanup:
         if status == 'completed':
             status = 'error'
-        reasons.append('Удаление всех одноразовых БД не подтверждено; проверьте перечисленные имена, автоматического FORCE нет.')
-    reasons.append('Вывод относится только к измеренной нагрузке на копиях, не к production. Исходная БД не запускалась; постоянного применения нет.')
+        reasons.append(tr('Удаление всех одноразовых БД не подтверждено; проверьте перечисленные имена, автоматического FORCE нет.'))
+    reasons.append(tr('Вывод относится только к измеренной нагрузке на копиях, не к production. Исходная БД не запускалась; постоянного применения нет.'))
     return TransactionReplay(status, reference_database, actions, tuple(samples), series, initial, results, final,
         correct, cleanup, tuple(scratch.created), leftovers, tuple(reasons), str(scratch.manifest) if scratch.manifest else None)
 

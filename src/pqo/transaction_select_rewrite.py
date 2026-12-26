@@ -5,6 +5,7 @@ import json
 
 from sqlglot import exp, parse
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .transaction_comparison import source_context_digest, sql_digest
 from .transaction_replay_guard import ReplayProgram, prepare_replay
@@ -68,42 +69,42 @@ def _prepare_program(text,settings):
         # its safe outer explanation, not that chain in the worker's error log.
         raise ValueError(str(exc)) from None
     except Exception:
-        raise ValueError('SQL не удалось подготовить в ограниченном режиме; ничего не выполнялось.') from None
+        raise ValueError(tr('SQL не удалось подготовить в ограниченном режиме; ничего не выполнялось.')) from None
 
 
 def _check_statement_replacement(current, tree):
     if type(current) is not type(tree):
-        raise ValueError('Тип каждой команды должен остаться прежним.')
+        raise ValueError(tr('Тип каждой команды должен остаться прежним.'))
     if type(current) is exp.Select:
         if any(tree.args.get(key) != current.args.get(key) for key in ('order', 'limit')):
-            raise ValueError('Внешние ORDER BY и LIMIT должны остаться неизменными, включая направление/NULLS.')
+            raise ValueError(tr('Внешние ORDER BY и LIMIT должны остаться неизменными, включая направление/NULLS.'))
         sources = lambda node: sorted((t.db, t.name) for t in physical_tables(node))
         if sources(tree) != sources(current):
-            raise ValueError('Физические таблицы выбранного SELECT и число их вхождений не должны меняться.')
+            raise ValueError(tr('Физические таблицы выбранного SELECT и число их вхождений не должны меняться.'))
         return
     if type(current) in (exp.Update, exp.Delete):
         if (not current.args.get('where') or not tree.args.get('where')
                 or any(tree.args.get(key) != current.args.get(key) for key in current.args.keys() | tree.args.keys()
                        if key != 'where')):
-            raise ValueError('В UPDATE/DELETE можно изменить только существующее условие WHERE.')
+            raise ValueError(tr('В UPDATE/DELETE можно изменить только существующее условие WHERE.'))
         if sorted((t.db, t.name) for t in physical_tables(tree)) != sorted((t.db, t.name) for t in physical_tables(current)):
-            raise ValueError('В условии UPDATE/DELETE нельзя менять состав физических источников.')
+            raise ValueError(tr('В условии UPDATE/DELETE нельзя менять состав физических источников.'))
         return
-    raise ValueError('Заменять можно SELECT и условия WHERE в UPDATE/DELETE.')
+    raise ValueError(tr('Заменять можно SELECT и условия WHERE в UPDATE/DELETE.'))
 
 
 def _prepare_transaction_replacement(original, settings, text):
     variant = _prepare_program(text, settings)
     if (variant.options != original.options or variant.ending != original.ending or variant.tables != original.tables
             or len(variant.commands) != len(original.commands)):
-        raise ValueError('Режим, завершение, число команд и состав таблиц должны остаться прежними.')
+        raise ValueError(tr('Режим, завершение, число команд и состав таблиц должны остаться прежними.'))
     prepared = SelectReplacement(None, original, variant)
     if not prepared.changed_numbers:
-        raise ValueError('Вариант совпадает с исходной транзакцией.')
+        raise ValueError(tr('Вариант совпадает с исходной транзакцией.'))
     for a, b in zip(original.commands, variant.commands, strict=True):
         if a != b:
             if a.kind != b.kind or a.kind not in {'select', 'update', 'delete'}:
-                raise ValueError('Нельзя менять тип, порядок управляющих команд или INSERT.')
+                raise ValueError(tr('Нельзя менять тип, порядок управляющих команд или INSERT.'))
             _check_statement_replacement(parse(a.sql, read='postgres')[0], parse(b.sql, read='postgres')[0])
     return prepared
 
@@ -113,30 +114,30 @@ def prepare_select_replacement(text, settings, number, variant_sql):
     original = _prepare_program(text,settings)
     if number is None:
         if not isinstance(variant_sql, str) or not variant_sql.strip():
-            raise ValueError('Введите полный вариант транзакции.')
+            raise ValueError(tr('Введите полный вариант транзакции.'))
         return _prepare_transaction_replacement(original, settings, variant_sql)
     if type(number) is not int or not 1 <= number <= len(original.commands) or original.commands[number-1].kind != 'select':
-        raise ValueError('Выберите номер самостоятельного SELECT, не команду записи.')
+        raise ValueError(tr('Выберите номер самостоятельного SELECT, не команду записи.'))
     if not isinstance(variant_sql,str) or not variant_sql.strip() or len(variant_sql)>50_000:
-        raise ValueError('Нужен один SELECT до 50000 символов.')
+        raise ValueError(tr('Нужен один SELECT до 50000 символов.'))
     try:
         nodes = [node for node in parse(variant_sql,read='postgres') if node is not None and not isinstance(node,exp.Semicolon)]
     except Exception:
-        raise ValueError('Вариант SELECT не разобран.') from None
+        raise ValueError(tr('Вариант SELECT не разобран.')) from None
     if len(nodes) != 1 or type(nodes[0]) is not exp.Select:
-        raise ValueError('Замена должна содержать ровно один SELECT, без DML/BEGIN/COMMIT.')
+        raise ValueError(tr('Замена должна содержать ровно один SELECT, без DML/BEGIN/COMMIT.'))
     tree = nodes[0]
     current = parse(original.commands[number-1].sql,read='postgres')[0]
     if tree == current:
-        raise ValueError('Вариант совпадает с исходным SELECT; измените его или выберите правило.')
+        raise ValueError(tr('Вариант совпадает с исходным SELECT; измените его или выберите правило.'))
     _check_statement_replacement(current, tree)
     commands = list(original.commands)
     commands[number-1] = replace(commands[number-1],sql=tree.sql(dialect='postgres'))
     variant = _prepare_program(_render(replace(original,commands=tuple(commands))),settings)
     if variant.tables != original.tables:
-        raise ValueError('Замена должна обращаться к тем же физическим таблицам.')
+        raise ValueError(tr('Замена должна обращаться к тем же физическим таблицам.'))
     if any(a != b for i,(a,b) in enumerate(zip(original.commands,variant.commands),1) if i != number):
-        raise ValueError('Изменены команды вне выбранного SELECT.')
+        raise ValueError(tr('Изменены команды вне выбранного SELECT.'))
     return SelectReplacement(number,original,variant)
 
 
@@ -163,7 +164,7 @@ def generate_transaction_select_rewrites(text, settings, *, control=None, includ
                 continue  # a rule outside this closed execution contract is not executable
             options.append(SelectRewriteOption(command.number,candidate.rule_id,candidate.title,
                 command.sql,prepared.variant_sql))
-        options.append(SelectRewriteOption(command.number,'manual','Ручной вариант (измените SELECT справа)',command.sql,command.sql))
+        options.append(SelectRewriteOption(command.number,'manual',tr('Ручной вариант (измените SELECT справа)'),command.sql,command.sql))
     if include_transaction:
         commands = list(program.commands)
         for command in program.commands:
@@ -189,9 +190,9 @@ def generate_transaction_select_rewrites(text, settings, *, control=None, includ
             pass
         else:
             count = len(combined.changed_numbers)
-            options.insert(0, SelectRewriteOption(None, 'whole-transaction', f'Вся транзакция · изменено команд: {count}',
+            options.insert(0, SelectRewriteOption(None, 'whole-transaction', tr('Вся транзакция · изменено команд: {0}', count),
                 original_sql, combined.variant_sql))
-        options.append(SelectRewriteOption(None, 'manual', 'Вся транзакция · ручной вариант', original_sql, original_sql))
+        options.append(SelectRewriteOption(None, 'manual', tr('Вся транзакция · ручной вариант'), original_sql, original_sql))
     return tuple(options)
 
 
@@ -209,10 +210,10 @@ def run_transaction_select_rewrite(text, settings, reference, number, variant_sq
     control.check()
     validate_reference(settings,reference,test_copy_confirmed,disposable_databases_confirmed)
     if type(series) is not int or not 1 <= series <= 3:
-        raise ValueError('Допускается 1–3 серии; одна серия диагностическая.')
+        raise ValueError(tr('Допускается 1–3 серии; одна серия диагностическая.'))
     policy = policy if policy is not None else MixedReplayPolicy()
     if not isinstance(policy,MixedReplayPolicy):
-        raise ValueError('Пороговая политика должна быть зафиксирована до пробы.')
+        raise ValueError(tr('Пороговая политика должна быть зафиксирована до пробы.'))
     prepared = prepare_select_replacement(text,settings,number,variant_sql)
     digest = select_rewrite_request_digest(text,settings,reference,number,prepared.variant_sql,series,policy)
     report = _run_disposable_programs(prepared.original,settings,reference,(),series,control,recovery_directory,

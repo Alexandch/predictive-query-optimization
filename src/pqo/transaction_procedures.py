@@ -3,6 +3,7 @@ import re
 
 from sqlglot import exp, parse_one
 
+from .i18n import tr
 from .transaction_context import parse_replay_call, split_transaction_sql
 
 
@@ -17,7 +18,7 @@ def procedure_writes(connection, settings, program):
         if command.kind != 'call' or command.sql in prepared:
             continue
         schema, name = parse_replay_call(command.sql)
-        message = f'Процедура {schema}.{name}: нужен единственный SQL CALL без аргументов и одна команда записи в BEGIN ATOMIC.'
+        message = tr('Процедура {0}.{1}: нужен единственный SQL CALL без аргументов и одна команда записи в BEGIN ATOMIC.', schema, name)
         rows = connection.execute('''SELECT p.prokind, l.lanname, p.pronargs, p.proallargtypes IS NULL,
             p.prosecdef, p.proconfig IS NULL, p.prosqlbody IS NOT NULL,
             CASE WHEN p.prokind='p' THEN pg_catalog.pg_get_functiondef(p.oid) END, p.oid, n.oid
@@ -52,7 +53,7 @@ def procedure_writes(connection, settings, program):
                     WHERE c.oid=d.refobjid AND n.nspname=%s AND c.relname=%s)))
             )''', (procedure_oid, namespace_oid, target_schema, target_name)).fetchone()[0]
         if foreign_dependency:
-            raise ValueError('Процедура зависит от объектов вне проверяемой таблицы и встроенных операций.')
+            raise ValueError(tr('Процедура зависит от объектов вне проверяемой таблицы и встроенных операций.'))
         prepared[command.sql] = (guarded.commands[0], (target_schema, target_name))
     return tuple(prepared.values())
 
@@ -73,4 +74,4 @@ def validate_procedure_keys(writes, tables):
                 label = node.this.this
                 equal_keys.add(label.name if label.args.get('quoted') else label.name.lower())
         if not keys[target] <= equal_keys:
-            raise ValueError('В UPDATE/DELETE внутри CALL нужен фильтр по всем столбцам первичного ключа.')
+            raise ValueError(tr('В UPDATE/DELETE внутри CALL нужен фильтр по всем столбцам первичного ключа.'))

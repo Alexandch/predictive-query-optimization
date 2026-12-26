@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import (
     QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .transaction_comparison import source_context_digest, sql_digest
 from .transaction_replay_desktop import TransactionReplayTabMixin
@@ -24,7 +25,7 @@ def _optional_count(text, label):
     if not value:
         return None
     if any(char not in "0123456789" for char in value):
-        raise ValueError(label + ": нужно неотрицательное целое число либо пустое поле.")
+        raise ValueError(label + tr(": нужно неотрицательное целое число либо пустое поле."))
     return int(value)
 
 
@@ -37,30 +38,30 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
         content = QWidget()
         layout = QVBoxLayout(content)
         self.transaction_write_page.setWidget(content)
-        note = QLabel("Структурный сценарий, без выполнения SQL. Строки задайте явно; пусто = неизвестно, 0 = явное допущение. "
-            "Единица — строка × новый индекс, не миллисекунды и не число операций B-tree.")
+        note = QLabel(tr("Структурный сценарий, без выполнения SQL. Строки задайте явно; пусто = неизвестно, 0 = явное допущение. "
+            "Единица — строка × новый индекс, не миллисекунды и не число операций B-tree."))
         note.setWordWrap(True)
         layout.addWidget(note)
         self.transaction_write_source = QComboBox()
-        self.transaction_write_source.addItem("Вариант выбранной строки сравнения + его замер чтений", "comparison")
-        self.transaction_write_source.addItem("Отмеченные кандидаты, включая DML (без замера набора)", "checked")
+        self.transaction_write_source.addItem(tr("Вариант выбранной строки сравнения + его замер чтений"), "comparison")
+        self.transaction_write_source.addItem(tr("Отмеченные кандидаты, включая DML (без замера набора)"), "checked")
         layout.addWidget(self.transaction_write_source)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Сценарный лимит:"))
+        row.addWidget(QLabel(tr("Сценарный лимит:")))
         self.transaction_write_budget = QLineEdit()
         self.transaction_write_budget.setMaxLength(16)
-        self.transaction_write_budget.setPlaceholderText("Не задан; единицы строка × индекс")
+        self.transaction_write_budget.setPlaceholderText(tr("Не задан; единицы строка × индекс"))
         row.addWidget(self.transaction_write_budget, 1)
-        self.transaction_write_button = QPushButton("Оценить запись без выполнения")
+        self.transaction_write_button = QPushButton(tr("Оценить запись без выполнения"))
         row.addWidget(self.transaction_write_button)
         layout.addLayout(row)
-        self.transaction_write_status = QLabel("Сначала получите кандидатов. Число строк не берётся автоматически из EXPLAIN.")
+        self.transaction_write_status = QLabel(tr("Сначала получите кандидатов. Число строк не берётся автоматически из EXPLAIN."))
         self.transaction_write_status.setTextFormat(Qt.TextFormat.PlainText)
         self.transaction_write_status.setWordWrap(True)
         layout.addWidget(self.transaction_write_status)
         self.transaction_write_table = QTableWidget(0, 7)
         self.transaction_write_table.setHorizontalHeaderLabels(
-            ["DML №", "Тип", "Таблицы", "Повторов", "Строк/вызов", "Поток EXPLAIN", "Строка × индекс"])
+            ["DML №", tr("Тип"), tr("Таблицы"), tr("Повторов"), tr("Строк/вызов"), tr("Поток EXPLAIN"), tr("Строка × индекс")])
         self.transaction_write_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.transaction_write_table.verticalHeader().setVisible(False)
         self.transaction_write_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -92,7 +93,7 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
             if commit:
                 spin.interpretText()
             values.append(WriteAssumption(int(self.transaction_write_table.item(row, 0).text()), spin.value(),
-                _optional_count(self.transaction_write_table.cellWidget(row, 4).text(), "Строки")))
+                _optional_count(self.transaction_write_table.cellWidget(row, 4).text(), tr("Строки"))))
         return tuple(values)
 
     def _render_transaction_write_inputs(self):
@@ -106,9 +107,9 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
         for row, item in enumerate(writes):
             hint = _plan_input_rows(by_number.get(item.number), item.kind)
             for column, value in ((0, str(item.number)), (1, item.kind.upper()), (2, ", ".join(item.relation_names)),
-                    (5, f"{hint:,.0f}" if hint is not None else "неизвестно"), (6, "—")):
+                    (5, f"{hint:,.0f}" if hint is not None else tr("неизвестно")), (6, "—")):
                 cell = QTableWidgetItem(value)
-                cell.setToolTip("Оценочный вход ModifyTable, не число изменённых строк." if column == 5 else value)
+                cell.setToolTip(tr("Оценочный вход ModifyTable, не число изменённых строк.") if column == 5 else value)
                 self.transaction_write_table.setItem(row, column, cell)
             spin = QSpinBox()
             spin.setRange(1, 10000)
@@ -117,7 +118,7 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
             self.transaction_write_table.setCellWidget(row, 3, spin)
             rows = QLineEdit()
             rows.setMaxLength(10)
-            rows.setPlaceholderText("Неизвестно")
+            rows.setPlaceholderText(tr("Неизвестно"))
             rows.textChanged.connect(self._transaction_write_input_changed)
             self.transaction_write_table.setCellWidget(row, 4, rows)
         self._sync_transaction_write_controls()
@@ -131,7 +132,7 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
         else:
             for row in range(self.transaction_write_table.rowCount()):
                 self.transaction_write_table.setItem(row, 6, QTableWidgetItem("—"))
-        self.transaction_write_status.setText("Оценка не рассчитана для текущего набора и допущений. Неизвестные строки не считаются нулём.")
+        self.transaction_write_status.setText(tr("Оценка не рассчитана для текущего набора и допущений. Неизвестные строки не считаются нулём."))
         self._show_transaction_write()
 
     def _transaction_write_input_changed(self, *_):
@@ -160,13 +161,13 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
             plans, indices = self.transaction_plan_report, self.transaction_index_report
             actions, trial = self._write_actions_and_trial()
             if plans is None or indices is None or not actions:
-                raise ValueError("Нужны актуальные планы/кандидаты и выбранный набор индексов.")
+                raise ValueError(tr("Нужны актуальные планы/кандидаты и выбранный набор индексов."))
             choice = self.transaction_write_source.currentData()
             if trial is not None and (self.transaction_compare_report.development_sql_digest != sql_digest(effective)
                     or self.transaction_compare_report.source_context_digest != source_context_digest(settings)):
-                raise ValueError("Замер чтений не связан с текущим контекстом; повторите сравнение.")
+                raise ValueError(tr("Замер чтений не связан с текущим контекстом; повторите сравнение."))
             assumptions = self._write_assumptions_input(commit=True)
-            budget = _optional_count(self.transaction_write_budget.text(), "Лимит")
+            budget = _optional_count(self.transaction_write_budget.text(), tr("Лимит"))
         except ValueError as exc:
             self.transaction_write_status.setText(str(exc))
             return
@@ -183,7 +184,7 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
         worker.signals.succeeded.connect(self._transaction_write_ready)
         worker.signals.failed.connect(self._transaction_write_failed)
         self._set_query_actions_enabled(False)
-        self.transaction_status.setText("Локальная оценка сценария записи; подключения/SQL/DDL нет…")
+        self.transaction_status.setText(tr("Локальная оценка сценария записи; подключения/SQL/DDL нет…"))
         self._start_worker(worker)
 
     def _transaction_write_ready(self, payload):
@@ -192,21 +193,20 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
         self._transaction_control = None
         try:
             current = (self._database_settings(), self._write_actions_and_trial(), self._write_assumptions_input(),
-                _optional_count(self.transaction_write_budget.text(), "Лимит"))
+                _optional_count(self.transaction_write_budget.text(), tr("Лимит")))
         except ValueError:
             current = None
         if (not self._transaction_snapshot_current(source, effective) or current != (settings, (actions, trial), assumptions, budget)
                 or plans is not self.transaction_plan_report or indices is not self.transaction_index_report
                 or choice != self.transaction_write_source.currentData()):
-            self.transaction_status.setText("Устаревшая оценка записи не показана. SQL не выполнялся.")
+            self.transaction_status.setText(tr("Устаревшая оценка записи не показана. SQL не выполнялся."))
         else:
             self.transaction_write_report = report
             for row, item in enumerate(report.rows):
-                self.transaction_write_table.setItem(row, 6, QTableWidgetItem(f"{item.exposure:,}" if item.exposure is not None else "неизвестно"))
-            self.transaction_write_status.setText(f"Известная часть: {report.known_exposure:,} строка × индекс; "
-                f"неизвестных команд: {len(report.unknown_commands)}; {_BUDGET_STATES[report.budget_state]}. "
-                + ("Структурный охват неполный. " if not report.scope_complete else "")
-                + "Чистый выигрыш по времени не вычислен; DML не выполнялся.")
+                self.transaction_write_table.setItem(row, 6, QTableWidgetItem(f"{item.exposure:,}" if item.exposure is not None else tr("неизвестно")))
+            self.transaction_write_status.setText(tr('Известная часть: {0:,} строка × индекс; неизвестных команд: {1}; {2}. ', report.known_exposure, len(report.unknown_commands), tr(_BUDGET_STATES[report.budget_state]))
+                + (tr("Структурный охват неполный. ") if not report.scope_complete else "")
+                + tr("Чистый выигрыш по времени не вычислен; DML не выполнялся."))
             self.transaction_status.setText(self.transaction_write_status.text())
             self.transaction_views.setCurrentIndex(7)
             self._show_transaction_write()
@@ -215,7 +215,7 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
     def _transaction_write_failed(self, message):
         self._transaction_write_active = False
         self._transaction_control = None
-        self.transaction_write_status.setText("Локальная оценка записи не завершена/отменена. SQL и DDL не выполнялись. " + message)
+        self.transaction_write_status.setText(tr("Локальная оценка записи не завершена/отменена. SQL и DDL не выполнялись. ") + message)
         self.transaction_status.setText(self.transaction_write_status.text())
         self._set_query_actions_enabled(True)
 
@@ -225,30 +225,29 @@ class TransactionWriteTabMixin(TransactionReplayTabMixin):
         from .desktop import _format_index_action
         report = self.transaction_write_report
         if report is None:
-            self.transaction_details.setPlainText("СЦЕНАРИЙ ЗАПИСИ — БЕЗ ЗАПУСКА SQL\nВыберите набор и задайте допущения по строкам/повторам. "
-                "Пусто означает неизвестно, не 0. Поток EXPLAIN справочный. Накопленная доля HOT не прогноз будущего HOT.")
+            self.transaction_details.setPlainText(tr("СЦЕНАРИЙ ЗАПИСИ — БЕЗ ЗАПУСКА SQL\nВыберите набор и задайте допущения по строкам/повторам. "
+                "Пусто означает неизвестно, не 0. Поток EXPLAIN справочный. Накопленная доля HOT не прогноз будущего HOT."))
             return
-        lines = ["ЗАПИСЬ И ИНДЕКСЫ — СТРУКТУРНЫЙ СЦЕНАРИЙ, НЕ ЗАМЕР", *map(_format_index_action, report.actions),
-            f"Известная часть: {report.known_exposure:,}; неизвестные команды: {report.unknown_commands or 'нет'}.",
-            f"Лимит: {report.budget if report.budget is not None else 'не задан'}; {_BUDGET_STATES[report.budget_state]}.",
-            "Структурный охват: " + ("прямые записи учтены при заданных допущениях." if report.scope_complete else "неполный; побочные записи не исключены.")]
+        lines = [tr("ЗАПИСЬ И ИНДЕКСЫ — СТРУКТУРНЫЙ СЦЕНАРИЙ, НЕ ЗАМЕР"), *map(_format_index_action, report.actions),
+            tr('Известная часть: {0:,}; неизвестные команды: {1}.', report.known_exposure, report.unknown_commands or tr('нет')),
+            tr('Лимит: {0}; {1}.', report.budget if report.budget is not None else tr('не задан'), tr(_BUDGET_STATES[report.budget_state])),
+            tr("Структурный охват: ") + (tr("прямые записи учтены при заданных допущениях.") if report.scope_complete else tr("неполный; побочные записи не исключены."))]
         if report.read_trial is not None:
             trial = report.read_trial
-            lines.extend((f"Замер SELECT выбранной пробы на копии {trial.copy_database}: {trial.weighted_baseline_ms:.3f} → {trial.weighted_indexed_ms:.3f} мс; "
-                f"выигрыш {trial.weighted_gain_ms:.3f} мс, веса {dict(trial.frequencies)}.",
-                "Подтверждение этой пробы чтений: " + ("да." if trial.accepted_for_reads else "нет."),
-                f"Размер набора на копии: {trial.index_size_bytes / 1024 / 1024:.2f} МиБ; построение {trial.build_time_ms:.1f} мс.",
-                "Это отдельная проба, не гарантированный/чистый выигрыш транзакции. Чтения и запись имеют разные единицы и не вычитаются."))
+            lines.extend((tr('Замер SELECT выбранной пробы на копии {0}: {1:.3f} → {2:.3f} мс; выигрыш {3:.3f} мс, веса {4}.', trial.copy_database, trial.weighted_baseline_ms, trial.weighted_indexed_ms, trial.weighted_gain_ms, dict(trial.frequencies)),
+                tr("Подтверждение этой пробы чтений: ") + (tr("да.") if trial.accepted_for_reads else tr("нет.")),
+                tr('Размер набора на копии: {0:.2f} МиБ; построение {1:.1f} мс.', trial.index_size_bytes / 1024 / 1024, trial.build_time_ms),
+                tr("Это отдельная проба, не гарантированный/чистый выигрыш транзакции. Чтения и запись имеют разные единицы и не вычитаются.")))
         else:
-            lines.append("Замера чтений для этого набора нет; три отмеченных кандидата не наследуют замер пары.")
+            lines.append(tr("Замера чтений для этого набора нет; три отмеченных кандидата не наследуют замер пары."))
         for item in report.rows:
-            lines.extend(("", f"Команда {item.number}: {item.kind.upper()}, таблицы {item.targets or 'не разрешены'}.",
-                f"Повторов {item.repetitions}; строк/вызов {item.rows_per_call if item.rows_per_call is not None else 'неизвестно'}; новых индексов {item.index_count}.",
-                f"Строка × индекс: {item.exposure if item.exposure is not None else 'неизвестно'}; поток плана {item.plan_input_rows if item.plan_input_rows is not None else 'неизвестно'} (не изменённые строки).",
-                f"SET: ключи {item.key_columns_in_set or 'нет прямого пересечения'}, INCLUDE {item.include_columns_in_set or 'нет прямого пересечения'}.",
-                "HOT: " + _HOT_STATES[item.hot_status] + ".",
-                f"Новые столбцы ограничения HOT относительно известных существующих индексов: {item.incremental_hot_columns if item.incremental_hot_columns is not None else 'не установлены'}.",
-                "Накопленная доля HOT: " + (f"{item.historical_hot_percent:.1f}% (не вероятность будущего HOT)." if item.historical_hot_percent is not None else "нет сопоставимых счётчиков."),
+            lines.extend(("", tr('Команда {0}: {1}, таблицы {2}.', item.number, item.kind.upper(), item.targets or tr('не разрешены')),
+                tr('Повторов {0}; строк/вызов {1}; новых индексов {2}.', item.repetitions, item.rows_per_call if item.rows_per_call is not None else tr('неизвестно'), item.index_count),
+                tr('Строка × индекс: {0}; поток плана {1} (не изменённые строки).', item.exposure if item.exposure is not None else tr('неизвестно'), item.plan_input_rows if item.plan_input_rows is not None else tr('неизвестно')),
+                tr('SET: ключи {0}, INCLUDE {1}.', item.key_columns_in_set or tr('нет прямого пересечения'), item.include_columns_in_set or tr('нет прямого пересечения')),
+                "HOT: " + tr(_HOT_STATES[item.hot_status]) + ".",
+                tr('Новые столбцы ограничения HOT относительно известных существующих индексов: {0}.', item.incremental_hot_columns if item.incremental_hot_columns is not None else tr('не установлены')),
+                tr("Накопленная доля HOT: ") + (tr('{0:.1f}% (не вероятность будущего HOT).', item.historical_hot_percent) if item.historical_hot_percent is not None else tr("нет сопоставимых счётчиков.")),
                 *item.limitations))
         lines.extend(("", *report.notes))
         self.transaction_details.setPlainText("\n".join(lines))

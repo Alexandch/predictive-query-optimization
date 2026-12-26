@@ -9,6 +9,7 @@ import time
 
 import psycopg
 
+from .i18n import tr
 from .analysis_control import AnalysisCancelled, AnalysisControl
 from .connections import password_failure
 from .transaction_context import ISOLATION_LEVELS, parse_transaction_control, read_transaction_options
@@ -31,14 +32,14 @@ class LoadOptions:
 
     def __post_init__(self):
         if type(self.clients) is not int or not 2 <= self.clients <= 12:
-            raise ValueError('Нужно от 2 до 12 параллельных клиентов.')
+            raise ValueError(tr('Нужно от 2 до 12 параллельных клиентов.'))
         if (type(self.repetitions) is not int or not 1 <= self.repetitions <= 20
                 or self.clients * self.repetitions > 120):
-            raise ValueError('Допускается 1–20 транзакций на клиента и до 120 попыток на вариант.')
+            raise ValueError(tr('Допускается 1–20 транзакций на клиента и до 120 попыток на вариант.'))
         if type(self.statement_ms) is not int or not 100 <= self.statement_ms <= 10_000:
-            raise ValueError('Тайм-аут команды должен быть от 100 до 10000 мс.')
+            raise ValueError(tr('Тайм-аут команды должен быть от 100 до 10000 мс.'))
         if self.compare_isolation is not None and self.compare_isolation not in ISOLATION_LEVELS:
-            raise ValueError('Неизвестный уровень изоляции для сравнения.')
+            raise ValueError(tr('Неизвестный уровень изоляции для сравнения.'))
 
 
 @dataclass(frozen=True)
@@ -108,7 +109,7 @@ def _run_clients(settings, database, program, options, deadline, control):
                 for repetition in range(1, options.repetitions + 1):
                     control.check()
                     if time.monotonic() >= deadline:
-                        raise TimeoutError('Исчерпан общий бюджет прогона нагрузки.')
+                        raise TimeoutError(tr('Исчерпан общий бюджет прогона нагрузки.'))
                     before = time.perf_counter()
                     try:
                         _, duration, _ = _execute_program(c, program, settings, deadline, control, report_progress=False)
@@ -143,7 +144,7 @@ def _run_phase(settings, database, program, options, deadline, control):
         initial = state_digest(c, tables, settings, deadline, control)
         initial_sequences = sequence_digest(c, tables, settings, deadline, control)
     level = program.effective_options.isolation_level
-    control.report(f'{level} · {options.clients} клиентов на общей копии…')
+    control.report(tr('{0} · {1} клиентов на общей копии…', level, options.clients))
     attempts, elapsed = _run_clients(replace(settings, statement_timeout_ms=options.statement_ms), database,
                                     program, options, deadline, control)
     with psycopg.connect(**_kwargs(settings, database), autocommit=True) as c, control.monitor(c):
@@ -165,27 +166,27 @@ def run_transaction_load(text, settings, reference_database, options=None, *,
     validate_reference(settings, reference_database, test_copy_confirmed, disposable_databases_confirmed)
     options = options if options is not None else LoadOptions()
     if not isinstance(options, LoadOptions):
-        raise ValueError('Задайте параметры прогона нагрузки.')
+        raise ValueError(tr('Задайте параметры прогона нагрузки.'))
     program = prepare_replay(text, settings, allow_select_wrapper=True)
     scratch = ScratchDatabases(settings, recovery_directory)
     phases, reasons = [], []
     deadline = time.monotonic() + 120
     status = 'error'
     try:
-        control.report('Проверка лабораторного эталона…')
+        control.report(tr('Проверка лабораторного эталона…'))
         with psycopg.connect(**_kwargs(settings, reference_database), autocommit=True) as c, control.monitor(c):
             with c.transaction(force_rollback=True):
                 c.execute('SET TRANSACTION READ ONLY')
                 _timeout(c, deadline, settings)
                 if c.execute('SELECT pg_catalog.pg_database_size(current_database())').fetchone()[0] > MAX_DATABASE_BYTES:
-                    raise ValueError('Лабораторный эталон больше 256 МиБ.')
+                    raise ValueError(tr('Лабораторный эталон больше 256 МиБ.'))
                 replay_catalog(c, settings, program)
                 defaults = read_transaction_options(c, defaults=True)
         program = replace(program, options=program.options.resolve(defaults))
         programs = [program]
         if options.compare_isolation:
             if options.compare_isolation == program.effective_options.isolation_level:
-                raise ValueError('Выберите уровень изоляции, отличающийся от исходного.')
+                raise ValueError(tr('Выберите уровень изоляции, отличающийся от исходного.'))
             programs.append(_with_isolation(program, options.compare_isolation))
         seed = scratch.create(reference_database, enabled=False, deadline=deadline, control=control)
         for item in programs:
@@ -193,24 +194,24 @@ def run_transaction_load(text, settings, reference_database, options=None, *,
             phases.append(_run_phase(settings, database, item, options, deadline, control))
             if len(phases[-1].attempts) != options.clients * options.repetitions or any(
                     a.outcome == 'failed' and a.sqlstate not in RECOVERABLE for a in phases[-1].attempts):
-                raise RuntimeError('Клиент остановился после ошибки SQL. Сравнение не завершено.')
+                raise RuntimeError(tr('Клиент остановился после ошибки SQL. Сравнение не завершено.'))
         if len(phases) == 2 and (phases[0].initial_state, phases[0].initial_sequences) != (
                 phases[1].initial_state, phases[1].initial_sequences):
-            raise RuntimeError('Начальные состояния вариантов различаются. Сравнение недействительно.')
+            raise RuntimeError(tr('Начальные состояния вариантов различаются. Сравнение недействительно.'))
         status = 'completed'
     except AnalysisCancelled:
         status = 'cancelled'
-        reasons.append('Прогон нагрузки отменён, клиентские сессии закрыты.')
+        reasons.append(tr('Прогон нагрузки отменён, клиентские сессии закрыты.'))
     except Exception as exc:
         status = 'declined' if isinstance(exc, ValueError) and not scratch.created else 'error'
         auth = password_failure(exc) if isinstance(exc, psycopg.OperationalError) else None
-        reasons.append('Проверьте пароль текущего подключения.' if auth else str(exc)
+        reasons.append(tr('Проверьте пароль текущего подключения.') if auth else str(exc)
             if isinstance(exc, (RuntimeError, ValueError, TimeoutError)) else
             f'{type(exc).__name__}, SQLSTATE={getattr(exc, "sqlstate", None)}.')
     finally:
         cleanup, leftovers = scratch.finish()
     if not cleanup:
         status = 'error'
-        reasons.append('Удаление всех одноразовых копий не подтверждено.')
+        reasons.append(tr('Удаление всех одноразовых копий не подтверждено.'))
     return TransactionLoad(status, reference_database, options, tuple(phases), cleanup, tuple(scratch.created),
                            leftovers, tuple(reasons), str(scratch.manifest) if scratch.manifest else None)

@@ -1,6 +1,7 @@
 """Predicate SELECT scopes for guarded replay; no scalar subqueries or probes."""
 from sqlglot import exp
 
+from .i18n import tr
 from .transaction_cte import cte_catalog, relation_key
 from .transaction_defaults import identifier_key
 
@@ -30,34 +31,34 @@ def predicate_selects(tree):
             wrapper = node.args['query']
             if (type(wrapper) is not exp.Subquery
                     or any(v and k != 'this' for k, v in wrapper.args.items())):
-                raise ValueError('IN: нужен один SELECT без дополнительных параметров подзапроса.')
+                raise ValueError(tr('IN: нужен один SELECT без дополнительных параметров подзапроса.'))
             query = wrapper.this
             if (type(query) is not exp.Select or len(query.expressions) != 1
                     or type(node.this) is exp.Tuple
                     or type(query.expressions[0]) is exp.Star
                     or type(query.expressions[0]) is exp.Column and query.expressions[0].is_star):
-                raise ValueError('IN: поддерживается одно значение и один выходной столбец, без кортежей и звёздочки.')
+                raise ValueError(tr('IN: поддерживается одно значение и один выходной столбец, без кортежей и звёздочки.'))
         else:
             continue
         if type(query) is not exp.Select:
-            raise ValueError('EXISTS/IN: поддерживаются только SELECT, без UNION и команд записи.')
+            raise ValueError(tr('EXISTS/IN: поддерживаются только SELECT, без UNION и команд записи.'))
         parent = node.parent
         while parent is not None and type(parent) not in (exp.Where, exp.Having, exp.Select, exp.Returning, exp.Update, exp.Delete, exp.Insert):
             parent = parent.parent
         if type(parent) not in (exp.Where, exp.Having) or node.find_ancestor(exp.OnConflict) is not None:
-            raise ValueError('Подзапросы EXISTS/IN допускаются только в WHERE/HAVING, без SET/RETURNING/ON CONFLICT.')
+            raise ValueError(tr('Подзапросы EXISTS/IN допускаются только в WHERE/HAVING, без SET/RETURNING/ON CONFLICT.'))
         sources = direct_sources(query)
         if len(sources) > 8 or any(type(source) is not exp.Table for source in sources):
-            raise ValueError('Подзапрос: до 8 прямых источников, без FROM-подвыборок и LATERAL.')
+            raise ValueError(tr('Подзапрос: до 8 прямых источников, без FROM-подвыборок и LATERAL.'))
         for table in sources:
             alias = table.args.get('alias')
             if (any(v and k not in {'this', 'db', 'catalog', 'alias'} for k, v in table.args.items())
                     or alias is not None and (type(alias.this) is not exp.Identifier
                         or any(v and k != 'this' for k, v in alias.args.items()))):
-                raise ValueError('Подзапрос: параметры источников и переименование столбцов не поддерживаются.')
+                raise ValueError(tr('Подзапрос: параметры источников и переименование столбцов не поддерживаются.'))
         queries.append(query)
     if len(queries) > 16 or queries and len(list(tree.find_all(exp.Table))) > 64:
-        raise ValueError('Не более 16 предикатных подзапросов и 64 ссылок на источники в команде.')
+        raise ValueError(tr('Не более 16 предикатных подзапросов и 64 ссылок на источники в команде.'))
     identities = {id(query) for query in queries}
     for query in queries:
         depth, parent = 0, query
@@ -65,7 +66,7 @@ def predicate_selects(tree):
             depth += id(parent) in identities
             parent = parent.parent
         if depth > 3:
-            raise ValueError('Предикатные подзапросы: не более трёх уровней вложенности.')
+            raise ValueError(tr('Предикатные подзапросы: не более трёх уровней вложенности.'))
     return tuple(queries)
 
 
@@ -89,7 +90,7 @@ def validate_predicate_columns(tree, physical_columns):
                 name = identifier_key(alias.this if alias else table.this)
                 relation = relation_key(table)
                 if name in items or relation not in catalog:
-                    raise ValueError('Подзапрос: неизвестный источник или повторный псевдоним.')
+                    raise ValueError(tr('Подзапрос: неизвестный источник или повторный псевдоним.'))
                 items[name] = (table, catalog[relation].columns)
             cache[id(context)] = items
         return cache[id(context)]
@@ -110,7 +111,7 @@ def validate_predicate_columns(tree, physical_columns):
             if column.find_ancestor(exp.Select) is not query:
                 continue
             if column.catalog:
-                raise ValueError('Подзапрос: межбазовые ссылки не поддерживаются.')
+                raise ValueError(tr('Подзапрос: межбазовые ссылки не поддерживаются.'))
             name = identifier_key(column.this) if type(column.this) is exp.Identifier else '*'
             # PostgreSQL allows SELECT output aliases in ORDER BY. Other
             # clauses resolve source columns, with normal local precedence.
@@ -129,14 +130,14 @@ def validate_predicate_columns(tree, physical_columns):
                         if (column.db and (table.args.get('alias') is not None
                                 or identifier_key(column.args['db']) != table.db)
                                 or name != '*' and name not in names):
-                            raise ValueError('Подзапрос: столбец отсутствует в локальном источнике или скрыт псевдонимом.')
+                            raise ValueError(tr('Подзапрос: столбец отсутствует в локальном источнике или скрыт псевдонимом.'))
                         break
                 else:
                     matches = [item for item in sources.values() if name in item[1]]
                     if len(matches) > 1:
-                        raise ValueError('Подзапрос: неоднозначный столбец; укажите псевдоним.')
+                        raise ValueError(tr('Подзапрос: неоднозначный столбец; укажите псевдоним.'))
                     if matches:
                         break
                 context = outer(context)
             else:
-                raise ValueError('Подзапрос: неизвестный столбец или недоступная внешняя область видимости.')
+                raise ValueError(tr('Подзапрос: неизвестный столбец или недоступная внешняя область видимости.'))

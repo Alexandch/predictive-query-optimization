@@ -4,6 +4,7 @@ from datetime import date, datetime
 from hashlib import sha256
 
 from sqlglot import exp, parse_one
+from .i18n import tr
 from .transaction_upsert import conflict_assignments
 
 
@@ -50,16 +51,16 @@ def select_projection_width(source,source_columns):
         elif type(expression) is exp.Column and type(expression.this) is exp.Star:
             table=bindings.get(identifier_key(expression.args['table'])) if expression.table else None
             if table is None or expression.catalog or expression.db and expression.db!=table.db:
-                raise ValueError('INSERT SELECT: звёздочка не разрешена по источникам.')
+                raise ValueError(tr('INSERT SELECT: звёздочка не разрешена по источникам.'))
             tables=[table]
         else:
             count+=1
             continue
         from .transaction_cte import relation_key
         if not tables or source_columns is None or any(relation_key(t) not in source_columns for t in tables):
-            raise ValueError('INSERT SELECT: для звёздочки нужны известные столбцы прямых источников.')
+            raise ValueError(tr('INSERT SELECT: для звёздочки нужны известные столбцы прямых источников.'))
         count+=sum(len(source_columns[relation_key(t)]) for t in tables)
-    if count==0:raise ValueError('INSERT SELECT: список выходных столбцов пуст.')
+    if count==0:raise ValueError(tr('INSERT SELECT: список выходных столбцов пуст.'))
     return count
 
 
@@ -96,45 +97,45 @@ def used_defaults(program, schema, table, columns, *, source_columns=None):
             rows=tree.expression.expressions
             lengths={len(row.expressions) for row in rows}
             if len(lengths)!=1:
-                raise ValueError('INSERT: строки VALUES должны иметь одинаковую длину.')
+                raise ValueError(tr('INSERT: строки VALUES должны иметь одинаковую длину.'))
             count=next(iter(lengths))
         explicit=(tree.this.expressions if isinstance(tree.this,exp.Schema)
             else target.args.get('alias').args.get('columns') if target.args.get('alias') else None)
         names=[identifier_key(node) for node in explicit] if explicit else list(columns[:count])
         if len(names)!=count or len(set(names))!=len(names) or not set(names)<=set(columns):
-            raise ValueError('INSERT: проверьте число значений и имена столбцов.')
+            raise ValueError(tr('INSERT: проверьте число значений и имена столбцов.'))
         active.update(set(columns)-set(names))
         for row in rows:
             active.update(name for name,node in zip(names,row.expressions) if is_default(node))
-    if not active<=set(columns):raise ValueError('UPDATE DEFAULT: неизвестный столбец.')
+    if not active<=set(columns):raise ValueError(tr('UPDATE DEFAULT: неизвестный столбец.'))
     return active
 
 
 def load_sequences(connection, tables, sequences):
     owners={row[0]:(row[1],row[2]) for row in tables}
     result={oid:[] for oid in owners}
-    if len(sequences)>32:raise ValueError('Для проверки допускается до 32 собственных последовательностей.')
+    if len(sequences)>32:raise ValueError(tr('Для проверки допускается до 32 собственных последовательностей.'))
     for oid,schema,name,kind,persistence,*_ in sequences:
         dependencies=connection.execute("""SELECT refobjid,refobjsubid,deptype FROM pg_catalog.pg_depend
             WHERE classid='pg_catalog.pg_class'::regclass AND objid=%s AND objsubid=0
             AND refclassid='pg_catalog.pg_class'::regclass AND deptype IN ('a','i')""",(oid,)).fetchall()
         if len(dependencies)!=1 or dependencies[0][0] not in owners or persistence!='p':
-            raise ValueError(f'{schema}.{name}: нужна постоянная последовательность, принадлежащая проверяемому столбцу.')
+            raise ValueError(tr('{0}.{1}: нужна постоянная последовательность, принадлежащая проверяемому столбцу.', schema, name))
         owner,position,dependency=dependencies[0]
-        if owners[owner][0]!=schema:raise ValueError('Внешняя последовательность не входит в проверяемое состояние.')
+        if owners[owner][0]!=schema:raise ValueError(tr('Внешняя последовательность не входит в проверяемое состояние.'))
         column=connection.execute('SELECT attname,attidentity,atttypid FROM pg_catalog.pg_attribute WHERE attrelid=%s AND attnum=%s AND NOT attisdropped',
             (owner,position)).fetchone()
         config=connection.execute('SELECT seqtypid,seqstart,seqincrement,seqmin,seqmax,seqcache,seqcycle FROM pg_catalog.pg_sequence WHERE seqrelid=%s',(oid,)).fetchone()
         if (column is None or column[2] not in (20,21,23) or config is None or config[0] not in (20,21,23)
                 or config[5]!=1 or config[6] or (dependency=='i')!=(column[1] in ('a','d'))):
-            raise ValueError(f'{schema}.{name}: поддерживаются целочисленные serial/identity, CACHE 1 и NO CYCLE.')
+            raise ValueError(tr('{0}.{1}: поддерживаются целочисленные serial/identity, CACHE 1 и NO CYCLE.', schema, name))
         uses=connection.execute("""SELECT a.adrelid,a.adnum FROM pg_catalog.pg_depend d
             JOIN pg_catalog.pg_attrdef a ON d.classid='pg_catalog.pg_attrdef'::regclass AND a.oid=d.objid
             WHERE d.refclassid='pg_catalog.pg_class'::regclass AND d.refobjid=%s""",(oid,)).fetchall()
         if any(tuple(use)!=(owner,position) for use in uses):
-            raise ValueError(f'{schema}.{name}: общая последовательность нескольких столбцов/таблиц не поддерживается.')
+            raise ValueError(tr('{0}.{1}: общая последовательность нескольких столбцов/таблиц не поддерживается.', schema, name))
         if not connection.execute("SELECT pg_catalog.has_sequence_privilege(current_user,%s,'SELECT')",(oid,)).fetchone()[0]:
-            raise ValueError(f'{schema}.{name}: для сверки состояния нужно право SELECT на последовательность.')
+            raise ValueError(tr('{0}.{1}: для сверки состояния нужно право SELECT на последовательность.', schema, name))
         result[owner].append(ReplaySequence(schema,name,column[0],oid,owner,position,dependency,tuple(config)))
     return {oid:tuple(sorted(items,key=lambda item:(item.schema,item.name))) for oid,items in result.items()}
 
@@ -175,7 +176,7 @@ def validate_defaults(connection, table_oid, schema, table, columns, program, se
     signatures=[]
     for column in columns:
         if column.identity and (column.identity not in ('a','d') or column.name not in owned or owned[column.name].dependency!='i'):
-            raise ValueError(f'{schema}.{table}.{column.name}: не найдена собственная identity-последовательность.')
+            raise ValueError(tr('{0}.{1}.{2}: не найдена собственная identity-последовательность.', schema, table, column.name))
         if column.definition_oid or column.identity:
             signatures.append((column.name,column.identity,sha256((column.definition_tree or '').encode()).hexdigest()))
         if column.name not in active or column.definition_oid is None:continue
@@ -188,17 +189,17 @@ def validate_defaults(connection, table_oid, schema, table, columns, program, se
             JOIN pg_catalog.pg_namespace n ON n.oid=COALESCE(p.pronamespace,t.typnamespace,o.oprnamespace,c.collnamespace)
             WHERE d.classid='pg_catalog.pg_attrdef'::regclass AND d.objid=%s AND n.nspname<>'pg_catalog')""",
             (column.definition_oid,)).fetchone()[0]
-        if custom:raise ValueError(f'{schema}.{table}.{column.name}: вызываемый DEFAULT зависит от пользовательской функции/типа.')
+        if custom:raise ValueError(tr('{0}.{1}.{2}: вызываемый DEFAULT зависит от пользовательской функции/типа.', schema, table, column.name))
         expression=connection.execute('SELECT pg_catalog.pg_get_expr(adbin,adrelid) FROM pg_catalog.pg_attrdef WHERE oid=%s',
             (column.definition_oid,)).fetchone()
-        if expression is None or len(expression[0])>4096:raise ValueError('DEFAULT не найден или превышает лимит 4096 символов.')
+        if expression is None or len(expression[0])>4096:raise ValueError(tr('DEFAULT не найден или превышает лимит 4096 символов.'))
         try:node=parse_one(expression[0],read='postgres')
-        except Exception:raise ValueError('Не удалось проверить выражение DEFAULT; ничего не вычислялось.') from None
+        except Exception:raise ValueError(tr('Не удалось проверить выражение DEFAULT; ничего не вычислялось.')) from None
         relation=_nextval_target(node)
         if relation is not None:
             target=connection.execute('SELECT pg_catalog.to_regclass(%s)::oid',(relation,)).fetchone()[0]
             if column.name not in owned or owned[column.name].oid!=target:
-                raise ValueError(f'{schema}.{table}.{column.name}: DEFAULT nextval должен использовать собственную последовательность столбца.')
+                raise ValueError(tr('{0}.{1}.{2}: DEFAULT nextval должен использовать собственную последовательность столбца.', schema, table, column.name))
         elif not _constant(node):
-            raise ValueError(f'{schema}.{table}.{column.name}: вызываемый DEFAULT должен быть константой или собственным nextval; функции времени/случайности не воспроизводятся.')
+            raise ValueError(tr('{0}.{1}.{2}: вызываемый DEFAULT должен быть константой или собственным nextval; функции времени/случайности не воспроизводятся.', schema, table, column.name))
     return tuple(signatures)

@@ -3,18 +3,20 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QMessageBox, QWidget
 
+from .i18n import tr
+
 
 class DesktopSessionMixin:
     def _build_session_controls(self):
-        self.advanced_mode_check = QCheckBox("Расширенный режим")
+        self.advanced_mode_check = QCheckBox(tr("Расширенный режим"))
         self.advanced_mode_check.setToolTip(
-            "Обучение, эксперименты, пути к моделям и ручная калибровка. "
-            "Переключение режима не запускает SQL и не меняет выбранные веса."
+            tr("Обучение, эксперименты, пути к моделям и ручная калибровка. "
+            "Переключение режима не запускает SQL и не меняет выбранные веса.")
         )
         corner = QWidget()
         row = QHBoxLayout(corner)
         row.setContentsMargins(5, 0, 5, 0)
-        row.addWidget(QLabel("БД:"))
+        row.addWidget(QLabel(tr("БД:")))
         self.active_database_combo = QComboBox()
         self.active_database_combo.setMaximumWidth(280)
         self.active_database_combo.setMinimumWidth(160)
@@ -60,12 +62,14 @@ class DesktopSessionMixin:
             page.setEnabled(not busy)
         self.structural_management_group.setEnabled(not busy)
         self.advanced_mode_check.setEnabled(not busy)
+        for selector in self.language_selectors:
+            selector.setEnabled(not busy)
         self.active_database_combo.setEnabled(not busy)
         if hasattr(self,'workflow_status'):self._refresh_workflow()
 
     def _user_action_ready(self, *, database=True):
         if self._active_workers or self._query_operation_active:
-            self.statusBar().showMessage("Дождитесь завершения текущей операции.")
+            self.statusBar().showMessage(tr("Дождитесь завершения текущей операции."))
             return False
         if database:
             try:
@@ -73,6 +77,6 @@ class DesktopSessionMixin:
                 if self.persist_check.isChecked():
                     self._service_database_settings()
             except (ValueError, TypeError) as exc:
-                QMessageBox.warning(self, "Проверьте настройки подключения", str(exc))
+                QMessageBox.warning(self, tr("Проверьте настройки подключения"), str(exc))
                 return False
         return True

@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget,
 )
 
+from .i18n import tr
 from .sql_diff_view import SQLDiffView
 from .transaction_mixed_recommendation import phase_medians
 from .transaction_optimization import TITLES
@@ -41,16 +42,16 @@ def optimization_details(report):
         })
         for series in rec.series:
             phases = phase_medians(measurement, series.number)
-            row = [TITLES[variant.kind], str(series.number),
+            row = [tr(TITLES[variant.kind]), str(series.number),
                    *(f"{phase[0]:.2f}" for phase in phases),
                    f"{series.metrics[0].gain_ratio:+.1%}",
-                   "да" if series.gain_passed else "нет",
-                   "да" if series.drift_reasons else "нет",
-                   "да" if series.regression_reasons else "нет"]
+                   tr("да") if series.gain_passed else tr("нет"),
+                   tr("да") if series.drift_reasons else tr("нет"),
+                   tr("да") if series.regression_reasons else tr("нет")]
             rows.append([{"text": text, "hint": ""} for text in row])
     return overview, {
-        "title": "Серии", "headers": ["Вариант", "№", "A1, мс", "B, мс", "A2, мс",
-                                      "Выигрыш", "Пороги", "Дрейф", "Регрессия"],
+        "title": tr("Серии"), "headers": [tr("Вариант"), "№", tr("A1, мс"), tr("B, мс"), tr("A2, мс"),
+                                      tr("Выигрыш"), tr("Пороги"), tr("Дрейф"), tr("Регрессия")],
         "rows": rows, "row_protocol": [],
     }
 
@@ -84,25 +85,24 @@ def _overview(data):
     winner = next((v for v in data["variants"] if v["kind"] == data["winner"]), None)
     if winner and winner["baseline_ms"] and winner["time_ms"]:
         speedup = winner["baseline_ms"] / winner["time_ms"]
-        headline = _label(f"Ускорение транзакции   ×{speedup:.1f}   ·   "
-                          f"{TITLES[winner['kind']]}", color=good, size=21)
+        headline = _label(tr('Ускорение транзакции   ×{0:.1f}   ·   {1}', speedup, tr(TITLES[winner['kind']])), color=good, size=21)
         headline.setWordWrap(True)
         layout.insertWidget(0, headline)
     baseline = winner["baseline_ms"] if winner else data["original_ms"]
     maximum = max(baseline, *(v["time_ms"] or 0 for v in data["variants"]))
-    timings = [("original", baseline, "Контроль для лучшего варианта" if winner else "Медиана контроля", muted)]
+    timings = [("original", baseline, tr("Контроль для лучшего варианта") if winner else tr("Медиана контроля"), muted)]
     for variant in data["variants"]:
         kind = variant["kind"]
         if not variant["verified"]:
-            state = "Не прошёл сверку"
+            state = tr("Не прошёл сверку")
         elif kind == data["winner"]:
-            state = "Лучший подтверждённый"
+            state = tr("Лучший подтверждённый")
         elif kind in data["eligible"]:
-            state = "Подтверждён"
+            state = tr("Подтверждён")
         elif variant["status"] == "inconclusive":
-            state = "Недостаточно данных"
+            state = tr("Недостаточно данных")
         else:
-            state = "Не рекомендован"
+            state = tr("Не рекомендован")
         timings.append((kind, variant["time_ms"], state, good if kind in data["eligible"] else normal))
     for i, (kind, ms, status, color) in enumerate(timings):
         bar = QProgressBar()
@@ -112,40 +112,36 @@ def _overview(data):
         bar.setValue(round(1000 * (ms or 0) / maximum))
         bar.setStyleSheet("QProgressBar {background:#25344a;border:0;border-radius:4px;}"
                           f"QProgressBar::chunk {{background:{color};border-radius:4px;}}")
-        grid.addWidget(_label(TITLES[kind]), i, 0)
+        grid.addWidget(_label(tr(TITLES[kind])), i, 0)
         grid.addWidget(bar, i, 1)
-        grid.addWidget(_label(f"{ms:.2f} мс" if ms is not None else "—", size=16), i, 2)
+        grid.addWidget(_label(tr('{0:.2f} мс', ms) if ms is not None else "—", size=16), i, 2)
         verdict = _label(status, color=color)
         if i:
             verdict.setToolTip("\n".join(data["variants"][i-1]["reasons"]))
         grid.addWidget(verdict, i, 3)
     if winner and winner["size_bytes"]:
-        cost = _label(f"Индекс по артикулу sku   ·   {winner['size_bytes'] / 1024**2:.2f} МиБ   ·   "
-                      f"Создание заняло {winner['build_ms']:.1f} мс отдельно от замера транзакции.")
+        cost = _label(tr('Индекс по артикулу sku   ·   {0:.2f} МиБ   ·   Создание заняло {1:.1f} мс отдельно от замера транзакции.', winner['size_bytes'] / 1024**2, winner['build_ms']))
         cost.setWordWrap(True)
         layout.addWidget(cost)
     policy = _label(
-        f"BEGIN → COMMIT   ·   {data['runs']} прогонов на свежих копиях   ·   "
-        f"Замеров на фазу в каждой серии — {data.get('repetitions', 1)}. "
-        f"Выигрыш от {data['minimum_ms']:g} мс и {data['minimum_ratio']:.0%} в каждой серии. "
-        "Медиану B сравниваем со средним медиан A1 и A2.", color=muted)
+        tr('BEGIN → COMMIT   ·   {0} прогонов на свежих копиях   ·   Замеров на фазу в каждой серии — {1}. Выигрыш от {2:g} мс и {3:.0%} в каждой серии. Медиану B сравниваем со средним медиан A1 и A2.', data['runs'], data.get('repetitions', 1), data['minimum_ms'], data['minimum_ratio']), color=muted)
     policy.setWordWrap(True)
     layout.addWidget(policy)
     sections = data.get("sections", [])
     if not sections and data.get("repetitions", 1) > 1:
         sections = [
-            ("Что меняется в запросе сверки", [
-                "Исходный CTE с MATERIALIZED сначала суммирует поступления по всем артикулам и складам. "
-                "Для сверки нужен один артикул.",
-                "NOT MATERIALIZED позволяет применить фильтр по артикулу до группировки. "
+            (tr("Что меняется в запросе сверки"), [
+                tr("Исходный CTE с MATERIALIZED сначала суммирует поступления по всем артикулам и складам. "
+                "Для сверки нужен один артикул."),
+                tr("NOT MATERIALIZED позволяет применить фильтр по артикулу до группировки. "
                 "Индекс retail.incoming(sku) ускоряет поиск нужных строк. "
-                "Команды записи и порядок их выполнения сохранены.",
+                "Команды записи и порядок их выполнения сохранены."),
             ]),
-            ("Как проверить вывод", [
-                "«Четыре варианта» показывает время чтения, записи и построения индекса. "
-                "В «Сериях» приведены контрольные замеры A1 и A2 и результат B между ними.",
-                "На вкладке «Все прогоны» доступны отдельные замеры. На вкладке SQL рядом открываются обе транзакции. "
-                "Протокол содержит контрольные суммы результатов и состояния таблиц.",
+            (tr("Как проверить вывод"), [
+                tr("«Четыре варианта» показывает время чтения, записи и построения индекса. "
+                "В «Сериях» приведены контрольные замеры A1 и A2 и результат B между ними."),
+                tr("На вкладке «Все прогоны» доступны отдельные замеры. На вкладке SQL рядом открываются обе транзакции. "
+                "Протокол содержит контрольные суммы результатов и состояния таблиц."),
             ]),
         ]
     for title, lines in sections:
@@ -162,8 +158,8 @@ def _overview(data):
 
 
 def _resource_note(text):
-    if "CPU процесса PostgreSQL" in text and "→ 0.0 мс" in text:
-        return text + " За короткий замер счётчик CPU не успел измениться."
+    if tr("CPU процесса PostgreSQL") in text and tr("→ 0.0 мс") in text:
+        return text + tr(" За короткий замер счётчик CPU не успел измениться.")
     return text
 
 
@@ -232,18 +228,18 @@ def capture_transaction_result(window, view):
     for title, attribute in TABLES.get(view, ()):
         table = getattr(window, attribute)
         row_text = _row_protocol(window, table, row_views[view], details) if view in row_views else []
-        tables.append(_table_snapshot(title, table, row_text))
+        tables.append(_table_snapshot(tr(title), table, row_text))
     details.setPlainText(protocol)
 
-    sql = [("Исходная транзакция", window.transaction_editor.toPlainText())]
+    sql = [(tr("Исходная транзакция"), window.transaction_editor.toPlainText())]
     if view in {"transaction_select_rewrite_page", "transaction_optimization_page"}:
         sql = [
-            ("Исходный SQL", window.transaction_select_rewrite_original.toPlainText()),
-            ("Вариант SQL", window.transaction_select_rewrite_variant.toPlainText()),
+            (tr("Исходный SQL"), window.transaction_select_rewrite_original.toPlainText()),
+            (tr("Вариант SQL"), window.transaction_select_rewrite_variant.toPlainText()),
         ]
     elif view == "transaction_concurrency_page":
-        sql = [("Сессия A", window.concurrency_a.toPlainText()),
-               ("Сессия B", window.concurrency_b.toPlainText())]
+        sql = [(tr("Сессия A"), window.concurrency_a.toPlainText()),
+               (tr("Сессия B"), window.concurrency_b.toPlainText())]
         protocol = window.concurrency_schedule.toPlainText() + "\n\n" + protocol
     elif view == "transaction_load_page":
         protocol = window.load_details.toPlainText()
@@ -275,15 +271,15 @@ def _observations(protocol):
             read = sum(c["client_ms"] for c in commands if c["kind"] == "select")
             write = sum(c["client_ms"] for c in commands
                         if c["kind"] in {"update", "insert", "delete", "call"})
-            values = [str(i), str(sample["series"]), TITLES[observation["variant"]],
+            values = [str(i), str(sample["series"]), tr(TITLES[observation["variant"]]),
                       f"{sample['transaction_client_ms']:.2f}", f"{read:.2f}", f"{write:.2f}",
                       f"{sample['index_build_ms']:.2f}", sample["database"]]
             rows.append([{"text": text, "hint": ""} for text in values])
     except (ValueError, KeyError, TypeError):
         return None
     return {
-        "headers": ["№", "Серия", "Вариант", "Всего, мс", "SELECT, мс",
-                    "Запись, мс", "Построение, мс", "Одноразовая копия"],
+        "headers": ["№", tr("Серия"), tr("Вариант"), tr("Всего, мс"), tr("SELECT, мс"),
+                    tr("Запись, мс"), tr("Построение, мс"), tr("Одноразовая копия")],
         "rows": rows, "row_protocol": [],
     }
 
@@ -344,7 +340,7 @@ class _Screen(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         if self.source.isNull():
-            self.setText("Снимок экрана отсутствует в каталоге отчёта.")
+            self.setText(tr("Снимок экрана отсутствует в каталоге отчёта."))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -361,7 +357,7 @@ class TransactionDemoResults(QWidget):
         self._entries = {}
         self._layout = QVBoxLayout(self)
         self.selector = QComboBox()
-        self.selector.setPlaceholderText("Результаты появятся после выполнения этапов")
+        self.selector.setPlaceholderText(tr("Результаты появятся после выполнения этапов"))
         self.selector.currentIndexChanged.connect(self._display)
         self._layout.addWidget(self.selector)
         self._page = None
@@ -387,15 +383,15 @@ class TransactionDemoResults(QWidget):
         summary = _label(_resource_note(record["result"]))
         summary.setWordWrap(True)
         layout.addWidget(summary)
-        if record["title"] in {"Проба индекса без изменения SQL", "Проба нового SQL без индекса"}:
-            note = _label("Предварительная проверка с одним замером на фазу. "
-                          "На этапе 16 каждый вариант сравнивается по пяти замерам на фазу.",
+        if record["title"] in {tr("Проба индекса без изменения SQL"), tr("Проба нового SQL без индекса")}:
+            note = _label(tr("Предварительная проверка с одним замером на фазу. "
+                          "На этапе 16 каждый вариант сравнивается по пяти замерам на фазу."),
                           color="#93c5fd")
             note.setWordWrap(True)
             layout.addWidget(note)
         if data and "40001:" in data.get("protocol", "") and "SERIALIZABLE" in record["result"]:
-            note = _label("Клиенты изменяют одну строку. Код 40001 означает конфликт сериализации. "
-                          "В этой проверке конфликтующие транзакции не повторяются.", color="#93c5fd")
+            note = _label(tr("Клиенты изменяют одну строку. Код 40001 означает конфликт сериализации. "
+                          "В этой проверке конфликтующие транзакции не повторяются."), color="#93c5fd")
             note.setWordWrap(True)
             layout.addWidget(note)
         if data is None:
@@ -410,11 +406,11 @@ class TransactionDemoResults(QWidget):
             return
         tabs = QTabWidget()
         if "overview" in data:
-            tabs.addTab(_overview(data["overview"]), "Время")
+            tabs.addTab(_overview(data["overview"]), tr("Время"))
         for table in data["tables"]:
             tabs.addTab(_table_view(table), table["title"])
         if "overview" in data and (observations := _observations(data["protocol"])):
-            tabs.addTab(_table_view(observations), "Все прогоны")
+            tabs.addTab(_table_view(observations), tr("Все прогоны"))
         sql = QSplitter(Qt.Orientation.Horizontal)
         editors = []
         for title, text in data["sql"]:
@@ -427,7 +423,7 @@ class TransactionDemoResults(QWidget):
             sql.sql_diff = SQLDiffView(*editors)
         tabs.addTab(sql, "SQL")
         if data["protocol"]:
-            tabs.addTab(_plain_text(data["protocol"]), "Протокол")
+            tabs.addTab(_plain_text(data["protocol"]), tr("Протокол"))
         layout.addWidget(tabs, 1)
         self._layout.addWidget(self._page, 1)
 
@@ -454,13 +450,13 @@ def open_report(root, requested):
                 and all(isinstance(item, dict) and isinstance(item.get("title"), str)
                         and isinstance(item.get("result"), str) for item in entries)):
             return path.parent, data
-    raise ValueError("Нет завершённого отчёта с подтверждённым удалением демобаз. "
-                     "Сначала запустите демонстрацию без --review.")
+    raise ValueError(tr("Нет завершённого отчёта с подтверждённым удалением демобаз. "
+                     "Сначала запустите демонстрацию без --review."))
 
 
 def review_window(directory, report, *, play=False, interval=7):
     window = QWidget()
-    window.setWindowTitle("Predictive Query Optimization — сохранённая демонстрация")
+    window.setWindowTitle(tr("Predictive Query Optimization — сохранённая демонстрация"))
     window.setStyleSheet("""
         QWidget {background:#111827; color:#e5e7eb; font-size:15px;}
         QPushButton, QComboBox, QTabBar::tab {background:#25344a; padding:8px 14px; border-radius:4px;}
@@ -477,7 +473,7 @@ def review_window(directory, report, *, play=False, interval=7):
     controls = QHBoxLayout()
     layout.addLayout(controls)
     timestamp = report.get("started_at", directory.name).replace("T", " ")
-    title = _label(f"Сохранённый прогон   ·   {timestamp}   ·   Без подключения к БД", color="#a4b4c8")
+    title = _label(tr('Сохранённый прогон   ·   {0}   ·   Без подключения к БД', timestamp), color="#a4b4c8")
     title.setWordWrap(True)
     controls.addWidget(title, 1)
     archive = TransactionDemoResults(directory)
@@ -505,12 +501,12 @@ def review_window(directory, report, *, play=False, interval=7):
     def toggle_play():
         if timer.isActive():
             timer.stop()
-            play_button.setText("Автопоказ")
+            play_button.setText(tr("Автопоказ"))
         else:
             if selector.currentIndex() == last:
                 selector.setCurrentIndex(0)
             timer.start()
-            play_button.setText("Пауза")
+            play_button.setText(tr("Пауза"))
 
     def advance():
         selector.setCurrentIndex(min(last, selector.currentIndex() + 1))
@@ -518,15 +514,15 @@ def review_window(directory, report, *, play=False, interval=7):
             toggle_play()
 
     timer.timeout.connect(advance)
-    play_button = button("Автопоказ", "Alt+P", toggle_play)
-    button("Начало", "Alt+Home", lambda: selector.setCurrentIndex(0))
-    back = button("← Назад", "Alt+Left", lambda: selector.setCurrentIndex(selector.currentIndex() - 1))
-    forward = button("Далее →", "Alt+Right", lambda: selector.setCurrentIndex(selector.currentIndex() + 1))
+    play_button = button(tr("Автопоказ"), "Alt+P", toggle_play)
+    button(tr("Начало"), "Alt+Home", lambda: selector.setCurrentIndex(0))
+    back = button(tr("← Назад"), "Alt+Left", lambda: selector.setCurrentIndex(selector.currentIndex() - 1))
+    forward = button(tr("Далее →"), "Alt+Right", lambda: selector.setCurrentIndex(selector.currentIndex() + 1))
     comparison = next((i for i, item in enumerate(entries)
                        if "overview" in item.get("transaction", {}) and item["transaction"].get("tables")), None)
     if comparison is not None:
-        button("Сравнение", "Alt+C", lambda: selector.setCurrentIndex(comparison))
-    button("Итоги" if "overview" in entries[-1].get("transaction", {}) else "Последний этап",
+        button(tr("Сравнение"), "Alt+C", lambda: selector.setCurrentIndex(comparison))
+    button(tr("Итоги") if "overview" in entries[-1].get("transaction", {}) else tr("Последний этап"),
            "Alt+End", lambda: selector.setCurrentIndex(last))
     selector.currentIndexChanged.connect(lambda index: back.setEnabled(index > 0))
     selector.currentIndexChanged.connect(lambda index: forward.setEnabled(index < last))

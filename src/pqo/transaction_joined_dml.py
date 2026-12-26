@@ -6,6 +6,7 @@ is admitted. DELETE may have many matches unless RETURNING reads a source row.
 """
 from sqlglot import exp, parse_one
 
+from .i18n import tr
 from .transaction_defaults import identifier_key, is_default
 from .transaction_cte import cte_catalog, relation_key
 
@@ -39,16 +40,16 @@ def joined_dml_sources(tree):
         return ()
     if type(tree) is exp.Update:
         if type(source) is not exp.From or any(v and k != 'this' for k, v in source.args.items()):
-            raise ValueError('UPDATE FROM: нужен прямой источник без дополнительных параметров.')
+            raise ValueError(tr('UPDATE FROM: нужен прямой источник без дополнительных параметров.'))
         bases = [source.this]
     else:
         bases = source if isinstance(source, list) else []
     if len(bases) != 1 or type(bases[0]) is not exp.Table or type(tree.this) is not exp.Table:
-        raise ValueError('FROM/USING: поддерживаются только прямые таблицы, без подзапросов и LATERAL.')
+        raise ValueError(tr('FROM/USING: поддерживаются только прямые таблицы, без подзапросов и LATERAL.'))
     joins = bases[0].args.get('joins') or []
     tables = (tree.this, bases[0], *(join.this for join in joins))
     if not 2 <= len(tables) <= 8 or any(type(table) is not exp.Table for table in tables):
-        raise ValueError('FROM/USING: одна цель и до 7 прямых источников.')
+        raise ValueError(tr('FROM/USING: одна цель и до 7 прямых источников.'))
     names = []
     for table in tables:
         allowed = {'this', 'db', 'catalog', 'alias'} | ({'joins'} if table is bases[0] else set())
@@ -57,16 +58,16 @@ def joined_dml_sources(tree):
                 or type(table.this) is not exp.Identifier
                 or alias is not None and (type(alias.this) is not exp.Identifier
                     or any(v and k != 'this' for k, v in alias.args.items()))):
-            raise ValueError('FROM/USING: параметры таблицы и переименование столбцов не поддерживаются.')
+            raise ValueError(tr('FROM/USING: параметры таблицы и переименование столбцов не поддерживаются.'))
         names.append(_alias(table))
     if len(set(names)) != len(names):
-        raise ValueError('FROM/USING: нужны разные имена/псевдонимы цели и источников, в том числе self JOIN.')
+        raise ValueError(tr('FROM/USING: нужны разные имена/псевдонимы цели и источников, в том числе self JOIN.'))
     bound = {names[1]}
     for join, name in zip(joins, names[2:]):
         side, kind = join.args.get('side') or '', join.args.get('kind') or ''
         if (any(v and k not in {'this', 'on', 'side', 'kind'} for k, v in join.args.items())
                 or (side, kind) not in {('', ''), ('', 'INNER'), ('LEFT', ''), ('LEFT', 'OUTER')}):
-            raise ValueError('FROM/USING: разрешены запятая, INNER/LEFT JOIN с ON; остальные виды JOIN исключены.')
+            raise ValueError(tr('FROM/USING: разрешены запятая, INNER/LEFT JOIN с ON; остальные виды JOIN исключены.'))
         condition = join.args.get('on')
         if condition is None and not side and not kind:
             bound.add(name)
@@ -76,12 +77,12 @@ def joined_dml_sources(tree):
             columns = (term.this, term.expression) if type(term) is exp.EQ else ()
             if (len(columns) != 2 or any(type(col) is not exp.Column or not col.table or col.db
                     or col.catalog or type(col.this) is not exp.Identifier for col in columns)):
-                raise ValueError('FROM/USING ON: нужны равенства alias.column = alias.column, соединённые AND.')
+                raise ValueError(tr('FROM/USING ON: нужны равенства alias.column = alias.column, соединённые AND.'))
             left, right = (identifier_key(col.args['table']) for col in columns)
             if not (left == name and right in bound or right == name and left in bound):
-                raise ValueError('FROM/USING ON: новый источник должен соединяться с предыдущим источником.')
+                raise ValueError(tr('FROM/USING ON: новый источник должен соединяться с предыдущим источником.'))
         if not terms:
-            raise ValueError('FROM/USING JOIN требует явного ON.')
+            raise ValueError(tr('FROM/USING JOIN требует явного ON.'))
         bound.add(name)
     return tables
 
@@ -105,21 +106,21 @@ def validate_joined_dml(tree, columns, unique_keys):
         if type(column) is not exp.Column:
             return None
         if column.catalog:
-            raise ValueError('FROM/USING: межбазовые ссылки не поддерживаются.')
+            raise ValueError(tr('FROM/USING: межбазовые ссылки не поддерживаются.'))
         name = identifier_key(column.this) if type(column.this) is exp.Identifier else '*'
         if column.table:
             alias = identifier_key(column.args['table'])
             table = next((t for t in tables if _alias(t) == alias), None)
             if (table is None or column.db and (table.args.get('alias') is not None
                     or identifier_key(column.args['db']) != bindings[alias][0])):
-                raise ValueError('FROM/USING: неизвестный или скрытый псевдонимом источник столбца.')
+                raise ValueError(tr('FROM/USING: неизвестный или скрытый псевдонимом источник столбца.'))
         else:
             matches = [alias for alias, relation in bindings.items() if name in columns[relation]]
             if len(matches) != 1:
-                raise ValueError(f'FROM/USING: неизвестный или неоднозначный столбец {name}; укажите псевдоним.')
+                raise ValueError(tr('FROM/USING: неизвестный или неоднозначный столбец {0}; укажите псевдоним.', name))
             alias = matches[0]
         if name != '*' and name not in columns[bindings[alias]]:
-            raise ValueError(f'FROM/USING: столбец {name} отсутствует в источнике.')
+            raise ValueError(tr('FROM/USING: столбец {0} отсутствует в источнике.', name))
         return alias, name
 
     assignments = {id(item.this) for item in tree.expressions} if type(tree) is exp.Update else set()
@@ -131,7 +132,7 @@ def validate_joined_dml(tree, columns, unique_keys):
         if id(column) in assignments:
             if (column.table or column.db or column.catalog or type(column.this) is not exp.Identifier
                     or identifier_key(column.this) not in columns[bindings[target]]):
-                raise ValueError('UPDATE FROM SET: слева требуется существующий столбец цели без квалификатора.')
+                raise ValueError(tr('UPDATE FROM SET: слева требуется существующий столбец цели без квалификатора.'))
         else:
             resolve(column)
     common = list(_terms(tree.args['where'].this))
@@ -156,7 +157,7 @@ def validate_joined_dml(tree, columns, unique_keys):
             break
         connected = enlarged
     if connected != set(bindings):
-        raise ValueError('FROM/USING: каждый источник должен быть связан с целью обязательными равенствами; OR не доказывает связь.')
+        raise ValueError(tr('FROM/USING: каждый источник должен быть связан с целью обязательными равенствами; OR не доказывает связь.'))
 
     returning = tree.args.get('returning')
     # PostgreSQL's bare RETURNING * includes FROM/USING columns as well.
@@ -188,9 +189,7 @@ def validate_joined_dml(tree, columns, unique_keys):
             break
     if bound != set(bindings):
         names = ', '.join(sorted(set(bindings) - bound))
-        raise ValueError(f'FROM/USING: не доказано единственное совпадение для {names}. '
-            'Свяжите полный немедленный PRIMARY KEY/UNIQUE обязательными равенствами. '
-            'UPDATE и RETURNING столбцов источника при нескольких совпадениях не сравниваются.')
+        raise ValueError(tr('FROM/USING: не доказано единственное совпадение для {0}. Свяжите полный немедленный PRIMARY KEY/UNIQUE обязательными равенствами. UPDATE и RETURNING столбцов источника при нескольких совпадениях не сравниваются.', names))
 
 
 def validate_joined_dml_catalog(connection, program, tables):

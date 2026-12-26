@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
 )
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .transaction_comparison import compare_transaction_indexes, index_variants
 from .transaction_holdout_desktop import TransactionHoldoutTabMixin
@@ -15,27 +16,27 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
         self.transaction_compare_report = None
         self._transaction_comparison_active = False
         self._transaction_comparison_actions = ()
-        self.transaction_compare_button = QPushButton("Сравнить отмеченные индексы и пары на копии")
-        self.transaction_compare_summary = QLabel("Отметьте 1–3 кандидата флажками в списке индексов; числа повторений SELECT по умолчанию равны 1.")
+        self.transaction_compare_button = QPushButton(tr("Сравнить отмеченные индексы и пары на копии"))
+        self.transaction_compare_summary = QLabel(tr("Отметьте 1–3 кандидата флажками в списке индексов; числа повторений SELECT по умолчанию равны 1."))
         self.transaction_compare_summary.setWordWrap(True)
         row = QHBoxLayout()
         row.addWidget(self.transaction_compare_button)
-        row.addWidget(QLabel("Серий:"))
+        row.addWidget(QLabel(tr("Серий:")))
         self.transaction_series_spin = QSpinBox()
         self.transaction_series_spin.setRange(1, 3)
         self.transaction_series_spin.setValue(2)
         self.transaction_series_spin.setKeyboardTracking(False)
-        self.transaction_series_spin.setToolTip("Повторные серии A/B/A: 1 — предварительно; 2–3 — проверка устойчивости. Общий бюджет всех серий 180 с.")
+        self.transaction_series_spin.setToolTip(tr("Повторные серии A/B/A: 1 — предварительно; 2–3 — проверка устойчивости. Общий бюджет всех серий 180 с."))
         self.transaction_series_spin.valueChanged.connect(self._transaction_comparison_series_changed)
         row.addWidget(self.transaction_series_spin)
         row.addWidget(self.transaction_compare_summary, 1)
         self.transaction_frequency_table = QTableWidget(0, 3)
-        self.transaction_frequency_table.setHorizontalHeaderLabels(["SELECT №", "Повторов в наборе", "SQL (без выполнения)"])
+        self.transaction_frequency_table.setHorizontalHeaderLabels(["SELECT №", tr("Повторов в наборе"), tr("SQL (без выполнения)")])
         self.transaction_compare_table = QTableWidget(0, 7)
         self.transaction_compare_table.setHorizontalHeaderLabels(
-            ["Серия", "Вариант", "Индексов", "Σ без, мс", "Σ с индексами, мс", "МиБ", "Итог для чтений"])
+            [tr("Серия"), tr("Вариант"), tr("Индексов"), tr("Σ без, мс"), tr("Σ с индексами, мс"), tr("МиБ"), tr("Итог для чтений")])
         for column in (3, 4):
-            self.transaction_compare_table.horizontalHeaderItem(column).setToolTip("Сумма медиан SELECT × заданные числа повторений; не время транзакции.")
+            self.transaction_compare_table.horizontalHeaderItem(column).setToolTip(tr("Сумма медиан SELECT × заданные числа повторений; не время транзакции."))
         for table in (self.transaction_frequency_table, self.transaction_compare_table):
             table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
             table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -76,7 +77,7 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
             spin.setRange(1, 10000)
             spin.setKeyboardTracking(False)
             spin.setValue(old.get(item.number, 1))
-            spin.setToolTip("Число повторений в условном наборе, не измеренная частота production. SQL столько раз не запускается.")
+            spin.setToolTip(tr("Число повторений в условном наборе, не измеренная частота production. SQL столько раз не запускается."))
             spin.valueChanged.connect(self._transaction_comparison_frequency_changed)
             self.transaction_frequency_table.setCellWidget(row, 1, spin)
             cell = QTableWidgetItem(" ".join(item.sql.split()))
@@ -97,8 +98,7 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
             and self.transaction_copy_check.isChecked() and different and bool(self._transaction_frequencies()))
         variants = len(actions) * (len(actions) + 1) // 2
         self.transaction_compare_summary.setText(
-            f"Отмечено {len(actions)} (1–3); вариантов в серии: {variants if len(actions) <= 3 else 'слишком много'}. "
-            f"Серий: {self.transaction_series_spin.value()}, общий бюджет 180 с. Веса — во вкладке «Повторы SELECT».")
+            tr('Отмечено {0} (1–3); вариантов в серии: {1}. Серий: {2}, общий бюджет 180 с. Веса — во вкладке «Повторы SELECT».', len(actions), variants if len(actions) <= 3 else tr('слишком много'), self.transaction_series_spin.value()))
         self._sync_transaction_holdout_controls()
         self._sync_transaction_write_controls()
 
@@ -123,26 +123,26 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
         had_result = self.transaction_compare_report is not None
         self._clear_transaction_comparison()
         if had_result:
-            self.transaction_status.setText("Числа повторений изменены; прежнее сравнение сброшено. Одиночные пробы не пересчитывались.")
+            self.transaction_status.setText(tr("Числа повторений изменены; прежнее сравнение сброшено. Одиночные пробы не пересчитывались."))
         self._sync_transaction_comparison_controls()
 
     def _transaction_comparison_series_changed(self, *_):
         had_result = self.transaction_compare_report is not None
         self._clear_transaction_comparison()
         if had_result:
-            self.transaction_status.setText("Число серий изменено; прежнее сравнение сброшено. Новые пробы ещё не выполнялись.")
+            self.transaction_status.setText(tr("Число серий изменено; прежнее сравнение сброшено. Новые пробы ещё не выполнялись."))
         self._sync_transaction_comparison_controls()
 
     def _show_transaction_frequencies(self):
         self.transaction_details.setPlainText(
-            "ПОВТОРЫ SELECT В УСЛОВНОМ НАБОРЕ\n"
+            tr("ПОВТОРЫ SELECT В УСЛОВНОМ НАБОРЕ\n"
             "Для каждого самостоятельного SELECT задайте целое число 1–10000; по умолчанию 1.\n"
             "Целевая сумма = Σ (медиана SELECT × заданное число повторений). Это не время всей транзакции, "
             "не автоматически измеренные частоты и не время конкурентной нагрузки.\n"
             "Число повторений влияет только на оценку суммы, не на число фактических прогонов SQL. "
             "В каждой фазе остаются один прогрев и три замера.\n"
             "Существенная регрессия любого SELECT блокирует подтверждение независимо от его веса. "
-            "DML/изменяющие CTE не измеряются, состояние предыдущих записей не воспроизводится.")
+            "DML/изменяющие CTE не измеряются, состояние предыдущих записей не воспроизводится."))
 
     def _start_transaction_comparison(self):
         if self._query_operation_active or self._active_workers:
@@ -155,29 +155,19 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
             target = self.transaction_copy_edit.text().strip()
             if (not self.transaction_copy_check.isChecked() or not target
                     or target.casefold() == settings.dbname.casefold()):
-                raise ValueError("Подтвердите отдельную тестовую копию с другим именем БД.")
+                raise ValueError(tr("Подтвердите отдельную тестовую копию с другим именем БД."))
             for row in range(self.transaction_frequency_table.rowCount()):
                 self.transaction_frequency_table.cellWidget(row, 1).interpretText()
             weights = self._transaction_frequencies()
             self.transaction_series_spin.interpretText()
             series_count = self.transaction_series_spin.value()
             if not weights:
-                raise ValueError("Нет самостоятельных SELECT для сравнения.")
+                raise ValueError(tr("Нет самостоятельных SELECT для сравнения."))
         except ValueError as exc:
             self.transaction_status.setText(str(exc))
             return
-        answer = QMessageBox.question(self, "Сравнение индексов только на копии",
-            f"Источник (не меняется): {settings.host}:{settings.port}/{settings.dbname}\n"
-            f"Копия: {target}. Вариантов в серии: {len(variants)}; серий: {series_count}; проб всего: {len(variants) * series_count}.\n"
-            "Для каждого варианта будут реально выполнены SELECT: A/B/A, один прогрев и три замера на фазу. "
-            "Индексы временно создаются и откатываются перед следующим вариантом. Это блокировки, нагрузка и место.\n"
-            f"Повторы в условном наборе: {dict(weights)} (только веса, не число прогонов SQL).\n"
-            f"Пороги: {self.minimum_gain_spin.value():.1f} мс и {self.minimum_gain_percent_spin.value():.1f}%. "
-            "Общий бюджет всех серий 180 с плюс завершение/проверка отката. Порядок вариантов меняется между сериями. "
-            "Каждая проба имеет отдельный снимок БД; дрейф исходного времени и несовпадение предпочтений серий блокируют общий выбор. "
-            "Одна серия — только предварительная проверка. Повторные серии не заменяют независимый контрольный набор.\n"
-            "DML, цена записи и вся транзакция не измеряются. Постоянного применения индексов нет. "
-            "Не использовать production и недоверенные функции/расширения. Продолжить?",
+        answer = QMessageBox.question(self, tr("Сравнение индексов только на копии"),
+            tr('Источник (не меняется): {0}:{1}/{2}\nКопия: {3}. Вариантов в серии: {4}; серий: {5}; проб всего: {6}.\nДля каждого варианта будут реально выполнены SELECT: A/B/A, один прогрев и три замера на фазу. Индексы временно создаются и откатываются перед следующим вариантом. Это блокировки, нагрузка и место.\nПовторы в условном наборе: {7} (только веса, не число прогонов SQL).\nПороги: {8:.1f} мс и {9:.1f}%. Общий бюджет всех серий 180 с плюс завершение/проверка отката. Порядок вариантов меняется между сериями. Каждая проба имеет отдельный снимок БД; дрейф исходного времени и несовпадение предпочтений серий блокируют общий выбор. Одна серия — только предварительная проверка. Повторные серии не заменяют независимый контрольный набор.\nDML, цена записи и вся транзакция не измеряются. Постоянного применения индексов нет. Не использовать production и недоверенные функции/расширения. Продолжить?', settings.host, settings.port, settings.dbname, target, len(variants), series_count, len(variants) * series_count, dict(weights), self.minimum_gain_spin.value(), self.minimum_gain_percent_spin.value()),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -198,7 +188,7 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
         worker.signals.succeeded.connect(self._transaction_comparison_ready)
         worker.signals.failed.connect(self._transaction_comparison_failed)
         self._set_query_actions_enabled(False)
-        self.transaction_status.setText(f"Сравнение на {target}: {series_count} серий × {len(variants)} вариантов, только SELECT; DML пропускается…")
+        self.transaction_status.setText(tr('Сравнение на {0}: {1} серий × {2} вариантов, только SELECT; DML пропускается…', target, series_count, len(variants)))
         self._start_worker(worker)
 
     def _transaction_comparison_ready(self, payload):
@@ -223,23 +213,23 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
                 or (series_count is not None and (series_count != self.transaction_series_spin.value()
                     or series_count != report.requested_series))
                 or actions != self._checked_transaction_indexes()):
-            self.transaction_status.setText("Устаревшее сравнение не показано. Копия " + target + ": "
-                + ("откаты подтверждены/DDL не начинался." if cleanup else "ОТКАТ НЕ ПОДТВЕРЖДЁН; проверьте копию."))
+            self.transaction_status.setText(tr("Устаревшее сравнение не показано. Копия ") + target + ": "
+                + (tr("откаты подтверждены/DDL не начинался.") if cleanup else tr("ОТКАТ НЕ ПОДТВЕРЖДЁН; проверьте копию.")))
         else:
             self.transaction_compare_report = report
             self._transaction_comparison_actions = actions
             self._render_transaction_comparison()
             self.transaction_status.setText(
-                f"Сравнение на {target}: {len(report.trials)}/{report.expected_variants} проб. "
-                + (f"{'Устойчиво в сериях' if report.stable_for_reads else 'Предварительно'}: вариант {report.coordinate(report.preferred_variant)[1]}. " if report.preferred_variant is not None else "Однозначного предпочтения нет. ")
-                + ("Откаты подтверждены/DDL не начинался." if cleanup else "ОТКАТ НЕ ПОДТВЕРЖДЁН; проверьте копию."))
+                tr('Сравнение на {0}: {1}/{2} проб. ', target, len(report.trials), report.expected_variants)
+                + (tr('{0}: вариант {1}. ', tr('Устойчиво в сериях') if report.stable_for_reads else tr('Предварительно'), report.coordinate(report.preferred_variant)[1]) if report.preferred_variant is not None else tr("Однозначного предпочтения нет. "))
+                + (tr("Откаты подтверждены/DDL не начинался.") if cleanup else tr("ОТКАТ НЕ ПОДТВЕРЖДЁН; проверьте копию.")))
         self._set_query_actions_enabled(True)
 
     def _transaction_comparison_failed(self, message):
         self._transaction_comparison_active = False
         self._transaction_control = None
-        self.transaction_status.setText("Сравнение не завершено. SELECT/временные индексы на копии могли выполняться; "
-            "предпочтения нет. Проверьте состояние копии, если откат не подтверждён. " + message)
+        self.transaction_status.setText(tr("Сравнение не завершено. SELECT/временные индексы на копии могли выполняться; "
+            "предпочтения нет. Проверьте состояние копии, если откат не подтверждён. ") + message)
         self._set_query_actions_enabled(True)
 
     def _render_transaction_comparison(self):
@@ -250,9 +240,9 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
             series, variant = report.coordinate(row)
             verdict = self._transaction_trial_status(trial)
             if row in exclusions:
-                verdict = "нет добавочной пользы пары"
+                verdict = tr("нет добавочной пользы пары")
             if report.preferred_variant is not None and variant == report.coordinate(report.preferred_variant)[1]:
-                verdict += "; устойчиво в сериях" if report.stable_for_reads else "; предварительно"
+                verdict += tr("; устойчиво в сериях") if report.stable_for_reads else tr("; предварительно")
             values = (str(series), str(variant), str(len(trial.actions)),
                 f"{trial.weighted_baseline_ms:.3f}" if trial.readings else "—",
                 f"{trial.weighted_indexed_ms:.3f}" if trial.readings else "—",
@@ -269,37 +259,36 @@ class TransactionComparisonTabMixin(TransactionHoldoutTabMixin):
             return
         report = self.transaction_compare_report
         if report is None:
-            self.transaction_details.setPlainText("Сравнение отмеченных индексов и пар ещё не выполнено для текущих параметров.")
+            self.transaction_details.setPlainText(tr("Сравнение отмеченных индексов и пар ещё не выполнено для текущих параметров."))
             return
         from .desktop import _format_index_action
-        lines = ["СРАВНЕНИЕ SELECT НА КОПИИ — НЕ ВРЕМЯ ТРАНЗАКЦИИ", f"Копия: {report.copy_database}",
-            f"Числа повторений (заданы пользователем): {dict(report.frequencies)}.",
-            f"Проб: {len(report.trials)}/{report.expected_variants}; сравнение {'завершено' if report.completed else 'неполное'}. Серий завершено: {report.completed_series}/{report.requested_series}.",
-            "Взвешенные суммы относятся к условному набору, не конкурентной нагрузке. DML и цена записи не измерены.",
-            "Пробы имеют отдельные снимки/базовые замеры. Порядок меняется: прямой, обратный, сдвинутый. "
-            "Предпочтение требует совпадения выбора каждой серии и отсутствия существенного дрейфа. Это эвристика, не статистическое доказательство.",
-            "Повторные серии используют те же SELECT/параметры: это не независимый контрольный набор и не глобальный оптимум.",
-            "Устойчивость: " + ("совпадение предпочтений подтверждено." if report.stable_for_reads else
-                "одна серия — только предварительно." if report.requested_series == 1 else "не подтверждена."),
-            "Выбор по сериям: " + (", ".join(str(value) if value is not None else "нет" for value in report.series_preferences) or "нет полных серий"),
-            "Для рассмотрения: " + (f"вариант {report.coordinate(report.preferred_variant)[1]}." if report.preferred_variant is not None else "нет однозначного предпочтения."),
+        lines = [tr("СРАВНЕНИЕ SELECT НА КОПИИ — НЕ ВРЕМЯ ТРАНЗАКЦИИ"), tr('Копия: {0}', report.copy_database),
+            tr('Числа повторений (заданы пользователем): {0}.', dict(report.frequencies)),
+            tr('Проб: {0}/{1}; сравнение {2}. Серий завершено: {3}/{4}.', len(report.trials), report.expected_variants, tr('завершено') if report.completed else tr('неполное'), report.completed_series, report.requested_series),
+            tr("Взвешенные суммы относятся к условному набору, не конкурентной нагрузке. DML и цена записи не измерены."),
+            tr("Пробы имеют отдельные снимки/базовые замеры. Порядок меняется: прямой, обратный, сдвинутый. "
+            "Предпочтение требует совпадения выбора каждой серии и отсутствия существенного дрейфа. Это эвристика, не статистическое доказательство."),
+            tr("Повторные серии используют те же SELECT/параметры: это не независимый контрольный набор и не глобальный оптимум."),
+            tr("Устойчивость: ") + (tr("совпадение предпочтений подтверждено.") if report.stable_for_reads else
+                tr("одна серия — только предварительно.") if report.requested_series == 1 else tr("не подтверждена.")),
+            tr("Выбор по сериям: ") + (", ".join(str(value) if value is not None else tr("нет") for value in report.series_preferences) or tr("нет полных серий")),
+            tr("Для рассмотрения: ") + (tr('вариант {0}.', report.coordinate(report.preferred_variant)[1]) if report.preferred_variant is not None else tr("нет однозначного предпочтения.")),
             *report.reasons]
         row = self.transaction_compare_table.currentRow()
         if 0 <= row < len(report.trials):
             trial = report.trials[row]
             series, variant = report.coordinate(row)
-            lines.extend(("", f"СЕРИЯ {series}, ВАРИАНТ {variant}: {self._transaction_trial_status(trial)}", *map(_format_index_action, trial.actions),
-                f"Пороги: {trial.minimum_gain_ms:.2f} мс и {100*trial.minimum_gain_ratio:.1f}%; замеров в фазе {trial.repetitions} + прогрев.",
-                (f"Сумма медиан × повторы: {trial.weighted_baseline_ms:.3f} → {trial.weighted_indexed_ms:.3f} мс."
-                    if trial.readings else "Полных замеров SELECT для этой пробы нет; нулевое время не утверждается."),
-                f"Построение: {trial.build_time_ms:.1f} мс; общий размер {trial.index_size_bytes / 1024 / 1024:.2f} МиБ.",
-                "Откат подтверждён/DDL не начинался." if trial.rollback_verified else "ОТКАТ НЕ ПОДТВЕРЖДЁН.",
-                "Имена пробных индексов: " + ", ".join(trial.index_names),
-                "Использованы в измеренных планах: " + (", ".join(trial.used_index_names) or "нет"), *trial.reasons))
+            lines.extend(("", tr('СЕРИЯ {0}, ВАРИАНТ {1}: {2}', series, variant, self._transaction_trial_status(trial)), *map(_format_index_action, trial.actions),
+                tr('Пороги: {0:.2f} мс и {1:.1f}%; замеров в фазе {2} + прогрев.', trial.minimum_gain_ms, 100*trial.minimum_gain_ratio, trial.repetitions),
+                (tr('Сумма медиан × повторы: {0:.3f} → {1:.3f} мс.', trial.weighted_baseline_ms, trial.weighted_indexed_ms)
+                    if trial.readings else tr("Полных замеров SELECT для этой пробы нет; нулевое время не утверждается.")),
+                tr('Построение: {0:.1f} мс; общий размер {1:.2f} МиБ.', trial.build_time_ms, trial.index_size_bytes / 1024 / 1024),
+                tr("Откат подтверждён/DDL не начинался.") if trial.rollback_verified else tr("ОТКАТ НЕ ПОДТВЕРЖДЁН."),
+                tr("Имена пробных индексов: ") + ", ".join(trial.index_names),
+                tr("Использованы в измеренных планах: ") + (", ".join(trial.used_index_names) or tr("нет")), *trial.reasons))
             if row in dict(report.pair_exclusions):
                 lines.append(dict(report.pair_exclusions)[row])
             for reading in trial.readings:
-                lines.extend(("", f"SELECT {reading.number}, повторов {dict(trial.frequencies).get(reading.number, 1)}: "
-                    f"{reading.baseline_ms:.3f} → {reading.candidate_ms:.3f} мс (один запуск).",
+                lines.extend(("", tr('SELECT {0}, повторов {1}: {2:.3f} → {3:.3f} мс (один запуск).', reading.number, dict(trial.frequencies).get(reading.number, 1), reading.baseline_ms, reading.candidate_ms),
                     f"A1: {reading.before_ms}\nB: {reading.indexed_ms}\nA2: {reading.restored_ms}"))
         self.transaction_details.setPlainText("\n".join(lines))

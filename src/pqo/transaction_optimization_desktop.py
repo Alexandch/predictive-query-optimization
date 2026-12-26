@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .transaction_mixed_recommendation import MixedReplayPolicy
 from .transaction_optimization import (
@@ -49,7 +50,7 @@ class TransactionOptimizationTabMixin:
         self.transaction_optimization_status.setTextFormat(Qt.TextFormat.PlainText)
         body.addWidget(self.transaction_optimization_status)
         note = QLabel(
-            "Сравните исходный SQL, индексы, переписывание и оба изменения вместе."
+            tr("Сравните исходный SQL, индексы, переписывание и оба изменения вместе.")
         )
         note.setWordWrap(True)
         self.transaction_optimization_context = QLabel()
@@ -57,8 +58,8 @@ class TransactionOptimizationTabMixin:
         body.addWidget(self.transaction_optimization_context)
         links = QHBoxLayout()
         for caption, index in (
-            ("Выбрать индексы", 1),
-            ("Выбрать или изменить SELECT", 9),
+            (tr("Выбрать индексы"), 1),
+            (tr("Выбрать или изменить SELECT"), 9),
         ):
             button = QPushButton(caption)
             button.clicked.connect(
@@ -68,7 +69,7 @@ class TransactionOptimizationTabMixin:
         links.addStretch()
         body.addLayout(links)
         self.transaction_optimization_options_toggle = QToolButton()
-        self.transaction_optimization_options_toggle.setText("Параметры сравнения")
+        self.transaction_optimization_options_toggle.setText(tr("Параметры сравнения"))
         self.transaction_optimization_options_toggle.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonTextBesideIcon
         )
@@ -89,23 +90,23 @@ class TransactionOptimizationTabMixin:
         body.addWidget(self.transaction_optimization_options)
         self.transaction_optimization_options_toggle.setChecked(True)
         reference = QHBoxLayout()
-        reference.addWidget(QLabel("Эталон стенда:"))
+        reference.addWidget(QLabel(tr("Эталон стенда:")))
         self.transaction_optimization_reference = QLineEdit()
         reference.addWidget(self.transaction_optimization_reference, 1)
         options_body.addLayout(reference)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Серий:"))
+        row.addWidget(QLabel(tr("Серий:")))
         self.transaction_optimization_series = QSpinBox()
         self.transaction_optimization_series.setRange(1, 3)
         self.transaction_optimization_series.setValue(2)
         row.addWidget(self.transaction_optimization_series)
-        row.addWidget(QLabel("Общий выигрыш ≥"))
+        row.addWidget(QLabel(tr("Общий выигрыш ≥")))
         self.transaction_optimization_gain_ms = QDoubleSpinBox()
         self.transaction_optimization_gain_ms.setRange(0, 1_000_000)
         self.transaction_optimization_gain_ms.setValue(5)
-        self.transaction_optimization_gain_ms.setSuffix(" мс")
+        self.transaction_optimization_gain_ms.setSuffix(tr(" мс"))
         row.addWidget(self.transaction_optimization_gain_ms)
-        row.addWidget(QLabel("и"))
+        row.addWidget(QLabel(tr("и")))
         self.transaction_optimization_gain_percent = QDoubleSpinBox()
         self.transaction_optimization_gain_percent.setRange(0, 100)
         self.transaction_optimization_gain_percent.setValue(5)
@@ -114,13 +115,13 @@ class TransactionOptimizationTabMixin:
         row.addStretch()
         options_body.addLayout(row)
         self.transaction_optimization_repeat = QCheckBox(
-            "По пять прогонов каждой фазы на новых копиях. Сравнить медианы."
+            tr("По пять прогонов каждой фазы на новых копиях. Сравнить медианы.")
         )
         options_body.addWidget(self.transaction_optimization_repeat)
         options_body.addWidget(
             collapsible_notice(
-                "Как формируется итог",
-                "Отметьте 1–2 индекса и подготовьте одну замену SELECT. Используется один закрытый снимок: "
+                tr("Как формируется итог"),
+                tr("Отметьте 1–2 индекса и подготовьте одну замену SELECT. Используется один закрытый снимок: "
                 "новая копия на каждый прогон, исходные прогоны чередуются с вариантами. "
                 "При двух сериях создаётся 15 одноразовых БД, с повторами — 71. Общий бюджет 10 минут. "
                 "При повторах сравниваются медианы каждой фазы A1, B и A2 в пределах серии. "
@@ -130,35 +131,35 @@ class TransactionOptimizationTabMixin:
                 "Близкие результаты дают несколько допустимых вариантов без единственного победителя. "
                 "Время построения индексов показано отдельно и не входит во время исполнения транзакции. "
                 "Выигрыш считается относительно соседних исходных прогонов; первая строка показывает медиану всех исходных прогонов. "
-                "Действуют ограничения выполнения на одноразовых копиях; автоматического применения к источнику нет.",
+                "Действуют ограничения выполнения на одноразовых копиях; автоматического применения к источнику нет."),
             )
         )
         self.transaction_optimization_confirm = QCheckBox(
-            "Разрешаю выполнить транзакцию на одноразовых копиях"
+            tr("Разрешаю выполнить транзакцию на одноразовых копиях")
         )
         options_body.addWidget(self.transaction_optimization_confirm)
         actions = QHBoxLayout()
-        self.transaction_optimization_button = QPushButton("Сравнить четыре варианта")
+        self.transaction_optimization_button = QPushButton(tr("Сравнить четыре варианта"))
         self.transaction_optimization_button.setObjectName("primaryButton")
-        self.transaction_optimization_export = QPushButton("Сохранить результат JSON")
+        self.transaction_optimization_export = QPushButton(tr("Сохранить результат JSON"))
         actions.addWidget(self.transaction_optimization_button, 1)
         actions.addWidget(self.transaction_optimization_export)
         body.addLayout(actions)
         self.transaction_optimization_details_check = QCheckBox(
-            "Показать чтение, запись и стоимость индексов"
+            tr("Показать чтение, запись и стоимость индексов")
         )
         body.addWidget(self.transaction_optimization_details_check)
         self.transaction_optimization_table = QTableWidget(0, 8)
         self.transaction_optimization_table.setHorizontalHeaderLabels(
             [
-                "Вариант",
-                "Транзакция, мс",
-                "SELECT, мс",
-                "Запись, мс",
-                "Выигрыш, %",
-                "Индексы, МиБ",
-                "Построение, мс",
-                "Вывод",
+                tr("Вариант"),
+                tr("Транзакция, мс"),
+                tr("SELECT, мс"),
+                tr("Запись, мс"),
+                tr("Выигрыш, %"),
+                tr("Индексы, МиБ"),
+                tr("Построение, мс"),
+                tr("Вывод"),
             ]
         )
         header = self.transaction_optimization_table.horizontalHeader()
@@ -192,7 +193,7 @@ class TransactionOptimizationTabMixin:
             self.transaction_optimization_confirm.toggled,
         ):
             signal.connect(self._clear_transaction_optimization)
-        open_button = QPushButton("Итоговая проверка: индексы и SQL вместе")
+        open_button = QPushButton(tr("Итоговая проверка: индексы и SQL вместе"))
         open_button.clicked.connect(lambda: self.transaction_views.setCurrentIndex(10))
         self.transaction_select_rewrite_page.widget().layout().insertWidget(
             0, open_button
@@ -225,10 +226,10 @@ class TransactionOptimizationTabMixin:
         self.transaction_optimization_options_toggle.setChecked(True)
         self.transaction_optimization_table.setRowCount(0)
         self.transaction_optimization_status.setText(
-            "Настройки или входные варианты изменены; требуется новое сравнение."
+            tr("Настройки или входные варианты изменены; требуется новое сравнение.")
         )
         if had_result:
-            message='Результат общего сравнения сброшен; требуется новая проверка.'
+            message=tr('Результат общего сравнения сброшен; требуется новая проверка.')
             self.transaction_status.setText(message)
             self.statusBar().showMessage(message)
         if (
@@ -236,7 +237,7 @@ class TransactionOptimizationTabMixin:
             and self.transaction_views.currentIndex() == 10
         ):
             self.transaction_details.setPlainText(
-                "Нет актуального общего результата оптимизации."
+                tr("Нет актуального общего результата оптимизации.")
             )
         self._sync_transaction_optimization_controls()
 
@@ -248,24 +249,24 @@ class TransactionOptimizationTabMixin:
         ready = self._select_rewrite_current() and bool(
             self._transaction_select_rewrite_options
         )
-        rewrite_label = 'не подготовлена'
+        rewrite_label = tr('не подготовлена')
         if ready:
             index = self.transaction_select_rewrite_choice.currentIndex()
             if index >= 0:
                 number = self._transaction_select_rewrite_options[index].number
-                rewrite_label = 'вся транзакция' if number is None else f'SELECT № {number}'
+                rewrite_label = tr('вся транзакция') if number is None else f'SELECT № {number}'
         blockers = []
         if not 1 <= count <= 2:
-            blockers.append("отметьте 1–2 индекса")
+            blockers.append(tr("отметьте 1–2 индекса"))
         if not ready or not self.transaction_select_rewrite_variant.toPlainText().strip():
-            blockers.append("подготовьте вариант SQL")
+            blockers.append(tr("подготовьте вариант SQL"))
         if not self.transaction_optimization_reference.text().strip():
-            blockers.append("укажите эталон")
+            blockers.append(tr("укажите эталон"))
         if not self.transaction_optimization_confirm.isChecked():
-            blockers.append("подтвердите создание копий")
-        selection = f"Выбрано индексов: {count}. Вариант SQL: {rewrite_label}."
+            blockers.append(tr("подтвердите создание копий"))
+        selection = tr('Выбрано индексов: {0}. Вариант SQL: {1}.', count, rewrite_label)
         self.transaction_optimization_context.setText(
-            selection + (" Перед запуском " + ", ".join(blockers) + "." if blockers else "")
+            selection + (tr(" Перед запуском ") + ", ".join(blockers) + "." if blockers else "")
         )
         for field in (
             self.transaction_optimization_reference,
@@ -287,12 +288,12 @@ class TransactionOptimizationTabMixin:
         try:
             if not self.transaction_optimization_confirm.isChecked():
                 raise ValueError(
-                    "Подтвердите выполнение на одноразовых копиях эталона."
+                    tr("Подтвердите выполнение на одноразовых копиях эталона.")
                 )
             current = self._optimization_snapshot()
             snapshot, number, variant, actions, reference, series, policy, repetitions = current
             if not 1 <= len(actions) <= 2:
-                raise ValueError("Отметьте 1–2 индекса в списке кандидатов.")
+                raise ValueError(tr("Отметьте 1–2 индекса в списке кандидатов."))
             from .transaction_replay import validate_reference
 
             validate_reference(snapshot[2], reference, True, True)
@@ -302,11 +303,8 @@ class TransactionOptimizationTabMixin:
         if (
             QMessageBox.question(
                 self,
-                "Сравнение всей транзакции на тестовых копиях",
-                f"Сервер: {snapshot[2].host}:{snapshot[2].port}\nЭталон: {reference}\n"
-                f"Четыре варианта, до {1 + 7 * series * repetitions} новых одноразовых БД. "
-                f"Общий выигрыш ≥ {policy.minimum_gain_ms:g} мс и {policy.minimum_gain_ratio:.0%}. "
-                "Транзакция с записью будет выполнена на свежих копиях. Продолжить?",
+                tr("Сравнение всей транзакции на тестовых копиях"),
+                tr('Сервер: {0}:{1}\nЭталон: {2}\nЧетыре варианта, до {3} новых одноразовых БД. Общий выигрыш ≥ {4:g} мс и {5:.0%}. Транзакция с записью будет выполнена на свежих копиях. Продолжить?', snapshot[2].host, snapshot[2].port, reference, 1 + 7 * series * repetitions, policy.minimum_gain_ms, policy.minimum_gain_ratio),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -344,7 +342,7 @@ class TransactionOptimizationTabMixin:
         worker.signals.succeeded.connect(self._transaction_optimization_ready)
         worker.signals.failed.connect(self._transaction_optimization_failed)
         self.transaction_optimization_status.setText(
-            "Сравнение выполняется; дождитесь итогового вывода и очистки копий."
+            tr("Сравнение выполняется; дождитесь итогового вывода и очистки копий.")
         )
         self._set_query_actions_enabled(False)
         self._start_worker(worker)
@@ -384,26 +382,26 @@ class TransactionOptimizationTabMixin:
         if valid:
             self.transaction_optimization_report = report
             if report.status != "completed":
-                message = "Сравнение не завершено. " + " ".join(report.reasons)
+                message = tr("Сравнение не завершено. ") + " ".join(report.reasons)
             else:
                 message = {
-                    "recommended": "Лучший подтверждённый вариант: "
-                    + TITLES.get(report.best_variant, ""),
-                    "multiple": "Есть полезные варианты; единственный лучший по замерам не выделен.",
-                    "not_recommended": "Изменения не дали достаточного общего эффекта.",
-                    "inconclusive": "Недостаточно надёжных данных для общей рекомендации.",
+                    "recommended": tr("Лучший подтверждённый вариант: ")
+                    + tr(TITLES.get(report.best_variant, "")),
+                    "multiple": tr("Есть полезные варианты; единственный лучший по замерам не выделен."),
+                    "not_recommended": tr("Изменения не дали достаточного общего эффекта."),
+                    "inconclusive": tr("Недостаточно надёжных данных для общей рекомендации."),
                 }[report.decision]
             all_data_equal = len(report.variants) == 3 and all(
                 variant.measurement.correctness_verified for variant in report.variants
             )
             message = (
                 message.rstrip(". ")
-                + (". Сверка результатов и итоговых данных подтверждена" if all_data_equal else "")
-                + ". Удаление копий "
+                + (tr(". Сверка результатов и итоговых данных подтверждена") if all_data_equal else "")
+                + tr(". Удаление копий ")
                 + (
-                    "подтверждено."
+                    tr("подтверждено.")
                     if report.cleanup_verified
-                    else "НЕ подтверждено: " + ", ".join(report.leftover_databases)
+                    else tr("НЕ подтверждено: ") + ", ".join(report.leftover_databases)
                 )
             )
             self.transaction_optimization_status.setText(message)
@@ -415,11 +413,11 @@ class TransactionOptimizationTabMixin:
             self._show_transaction_optimization()
         else:
             self.transaction_status.setText(
-                "Устаревшее сравнение не присоединено. Удаление копий "
+                tr("Устаревшее сравнение не присоединено. Удаление копий ")
                 + (
-                    "подтверждено."
+                    tr("подтверждено.")
                     if report.cleanup_verified
-                    else "НЕ подтверждено: " + ", ".join(report.leftover_databases)
+                    else tr("НЕ подтверждено: ") + ", ".join(report.leftover_databases)
                 )
             )
         self.statusBar().showMessage(self.transaction_status.text())
@@ -429,7 +427,7 @@ class TransactionOptimizationTabMixin:
         self._transaction_control = None
         self._transaction_optimization_active = False
         self.transaction_optimization_status.setText(
-            "Сравнение не завершено. Очистка копий не подтверждена. " + message
+            tr("Сравнение не завершено. Очистка копий не подтверждена. ") + message
         )
         self.transaction_status.setText(self.transaction_optimization_status.text())
         self.statusBar().showMessage(self.transaction_status.text())
@@ -445,7 +443,7 @@ class TransactionOptimizationTabMixin:
                 if report.status == "completed"
                 else []
             )
-            values = [TITLES[kind], *(["—"] * 6), "Нет полных замеров"]
+            values = [tr(TITLES[kind]), *(["—"] * 6), tr("Нет полных замеров")]
             reason = ""
             if samples:
                 values[1:4] = [
@@ -467,7 +465,7 @@ class TransactionOptimizationTabMixin:
                     )
                 ]
                 if kind == "original":
-                    values[7] = "База сравнения"
+                    values[7] = tr("База сравнения")
                 else:
                     measured = variants[kind]
                     decision = measured.recommendation
@@ -479,20 +477,20 @@ class TransactionOptimizationTabMixin:
                     )
                     values[6] = f"{median(s.index_build_ms for s in samples):.1f}"
                     values[7] = (
-                        "Результаты различаются"
+                        tr("Результаты различаются")
                         if not measured.results_equal
-                        else "Итоговые данные различаются"
+                        else tr("Итоговые данные различаются")
                         if not measured.final_states_equal
                         else {
-                            "recommended": "Подтверждён",
-                            "not_recommended": "Недостаточный эффект",
-                            "inconclusive": "Недостаточно данных",
+                            "recommended": tr("Подтверждён"),
+                            "not_recommended": tr("Недостаточный эффект"),
+                            "inconclusive": tr("Недостаточно данных"),
                         }[decision.status]
                     )
                     if kind == report.best_variant:
-                        values[7] = "Лучший подтверждённый"
+                        values[7] = tr("Лучший подтверждённый")
                     elif decision.recommended and kind not in report.eligible_variants:
-                        values[7] = "Исключён из выбора"
+                        values[7] = tr("Исключён из выбора")
                     reason = "\n".join(decision.reasons)
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
@@ -530,7 +528,7 @@ class TransactionOptimizationTabMixin:
         self.transaction_details.setPlainText(
             json.dumps(asdict(report), ensure_ascii=False, indent=2)
             if report
-            else "Подготовьте SELECT и отметьте индексы, затем запустите сравнение четырёх вариантов."
+            else tr("Подготовьте SELECT и отметьте индексы, затем запустите сравнение четырёх вариантов.")
         )
 
     def _export_transaction_optimization(self):
@@ -538,7 +536,7 @@ class TransactionOptimizationTabMixin:
             return
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Сохранить общий результат",
+            tr("Сохранить общий результат"),
             "transaction-optimization.json",
             "JSON (*.json)",
         )
@@ -555,4 +553,4 @@ class TransactionOptimizationTabMixin:
                     encoding="utf-8",
                 )
             except OSError as exc:
-                QMessageBox.warning(self, "Файл не сохранён", str(exc))
+                QMessageBox.warning(self, tr("Файл не сохранён"), str(exc))

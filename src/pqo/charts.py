@@ -8,6 +8,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
+from .i18n import tr
 from .experiments import PredictionPoint
 
 
@@ -30,9 +31,9 @@ class ScatterChart(QWidget):
         painter.drawLine(area.bottomLeft(), area.topLeft())
         painter.drawLine(area.bottomLeft(), area.bottomRight())
         painter.setPen(QColor("#94a3b8"))
-        painter.drawText(QRectF(0, 0, self.width(), 18), Qt.AlignmentFlag.AlignCenter, "Факт → прогноз, log(1 + мс)")
+        painter.drawText(QRectF(0, 0, self.width(), 18), Qt.AlignmentFlag.AlignCenter, tr("Факт → прогноз, log(1 + мс)"))
         if not self._points:
-            painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "Загрузите отчёт эксперимента")
+            painter.drawText(area, Qt.AlignmentFlag.AlignCenter, tr("Загрузите отчёт эксперимента"))
             return
 
         maximum = max(
@@ -48,8 +49,8 @@ class ScatterChart(QWidget):
             y = area.bottom() - math.log1p(point.predicted_ms) / maximum * area.height()
             painter.drawPoint(QPointF(x, y))
         painter.setPen(QColor("#94a3b8"))
-        painter.drawText(6, int(area.top() + 12), "прогноз")
-        painter.drawText(int(area.right() - 30), self.height() - 10, "факт")
+        painter.drawText(6, int(area.top() + 12), tr("прогноз"))
+        painter.drawText(int(area.right() - 30), self.height() - 10, tr("факт"))
 
 
 class AccuracyBarChart(QWidget):
@@ -70,10 +71,10 @@ class AccuracyBarChart(QWidget):
         title_font.setBold(True)
         painter.setFont(title_font)
         painter.setPen(QColor("#e5e7eb"))
-        painter.drawText(QRectF(0, 8, self.width(), 22), Qt.AlignmentFlag.AlignCenter, "Точность выбора действия DQN")
+        painter.drawText(QRectF(0, 8, self.width(), 22), Qt.AlignmentFlag.AlignCenter, tr("Точность выбора действия DQN"))
         if not self._bars:
             painter.setPen(QColor("#94a3b8"))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Загрузите отчёт эксперимента")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Загрузите отчёт эксперимента"))
             return
 
         top, bottom = 42.0, float(self.height() - 38)

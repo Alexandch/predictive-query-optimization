@@ -1,6 +1,8 @@
 """Catalog checks for deterministic row audit triggers in disposable replays."""
 import re
 
+from .i18n import tr
+
 
 _NAME = r"[a-z_][a-z_0-9]{0,62}"
 _AUDIT_BODY = re.compile(
@@ -35,9 +37,9 @@ def validate_replay_triggers(connection, relations, columns):
                 'RI_FKey_noaction_upd', 'RI_FKey_restrict_del', 'RI_FKey_restrict_upd',
             }:
                 continue
-            raise ValueError(f'{source[0]}.{source[1]}: неизвестный внутренний триггер {name}.')
+            raise ValueError(tr('{0}.{1}: неизвестный внутренний триггер {2}.', source[0], source[1], name))
         allowed_rows = _EVENT_ROWS.get(trigger_type)
-        refusal = f'{source[0]}.{source[1]}: триггер {name} вне поддерживаемого контракта аудита.'
+        refusal = tr('{0}.{1}: триггер {2} вне поддерживаемого контракта аудита.', source[0], source[1], name)
         if (allowed_rows is None or enabled != 'O' or update_columns or args or condition or constraint_oid
                 or old_table or new_table or language != 'plpgsql' or security_definer
                 or config is not None or function_args or support):

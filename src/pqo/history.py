@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from .i18n import tr
 from .config import DatabaseSettings
 
 
@@ -269,39 +270,39 @@ def format_candidate_trial_history(record: HistoryRecord) -> str:
     """Read-only description; historical DDL is never executed."""
     evidence = record.candidate_trial_evidence
     if evidence is None:
-        return "Протокол индексных проб для этой записи не сохранён."
+        return tr("Протокол индексных проб для этой записи не сохранён.")
     if evidence.get("version") != 1:
-        return "Версия протокола индексных проб не поддерживается."
+        return tr("Версия протокола индексных проб не поддерживается.")
     checks = evidence["checks"]
     reasons = {
-        "index_not_used": "PostgreSQL не использовал индекс",
-        "non_positive_reward": "выигрыш не компенсировал издержки",
-        "absolute_gain_too_small": "недостаточная абсолютная экономия",
-        "relative_gain_too_small": "недостаточный относительный выигрыш",
-        "budget_exceeded": "превышен бюджет размера",
-        "statement_timeout": "проверка остановлена по тайм-ауту",
+        "index_not_used": tr("PostgreSQL не использовал индекс"),
+        "non_positive_reward": tr("выигрыш не компенсировал издержки"),
+        "absolute_gain_too_small": tr("недостаточная абсолютная экономия"),
+        "relative_gain_too_small": tr("недостаточный относительный выигрыш"),
+        "budget_exceeded": tr("превышен бюджет размера"),
+        "statement_timeout": tr("проверка остановлена по тайм-ауту"),
     }
     lines = [
-        f"Проверено кандидатов: {len(checks)}; лимит на шаг: {evidence['max_candidates_per_step']}.",
-        "Ограниченная проверка по рейтингу модели, не полный перебор индексов.",
+        tr('Проверено кандидатов: {0}; лимит на шаг: {1}.', len(checks), evidence['max_candidates_per_step']),
+        tr("Ограниченная проверка по рейтингу модели, не полный перебор индексов."),
     ]
     for number, check in enumerate(checks, 1):
-        status = "принят в проверенный план" if check["accepted"] else "отклонён"
+        status = tr("принят в проверенный план") if check["accepted"] else tr("отклонён")
         after = check["after_time_ms"]
-        timing = (f"{check['before_time_ms']:.2f} → {after:.2f} мс"
-                  if after is not None else "замер с индексом не завершён")
+        timing = (tr('{0:.2f} → {1:.2f} мс', check['before_time_ms'], after)
+                  if after is not None else tr("замер с индексом не завершён"))
         lines.extend([
-            f"{number}. Шаг {check['plan_step']}: {check['proposed_ddl']}",
+            tr('{0}. Шаг {1}: {2}', number, check['plan_step'], check['proposed_ddl']),
             f"{status}; {timing}; Q={check['predicted_q']:.4f}.",
         ])
         if check["rejection_reason"]:
             reason = check["rejection_reason"]
-            lines.append(f"Причина отказа: {reasons.get(reason, reason)} ({reason}).")
+            lines.append(tr('Причина отказа: {0} ({1}).', reasons.get(reason, reason), reason))
         if check["index_size_bytes"] is not None:
-            lines.append(f"Размер: {check['index_size_bytes']} байт.")
+            lines.append(tr('Размер: {0} байт.', check['index_size_bytes']))
         if check["creation_time_ms"] is not None:
-            lines.append(f"Построение: {check['creation_time_ms']:.2f} мс.")
-    lines.append("Это архив проверки с откатом, а не сведения о текущих индексах БД.")
+            lines.append(tr('Построение: {0:.2f} мс.', check['creation_time_ms']))
+    lines.append(tr("Это архив проверки с откатом, а не сведения о текущих индексах БД."))
     return "\n".join(lines)
 
 
@@ -314,8 +315,8 @@ def check_database_connection(settings: DatabaseSettings) -> str:
             "to_regclass('pqo.query_run') IS NOT NULL"
         ).fetchone()
     history_status = (
-        "история pqo доступна"
+        tr("история pqo доступна")
         if history_ready
-        else "анализ доступен, история pqo не установлена"
+        else tr("анализ доступен, история pqo не установлена")
     )
     return f"{database} · {version.split(',')[0]} · {history_status}"

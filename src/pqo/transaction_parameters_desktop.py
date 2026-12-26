@@ -4,6 +4,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from .i18n import tr
 from .transaction_parameters import (
     PARAMETER_TYPES, ParameterValue, bind_transaction_parameters, discover_transaction_parameters,
 )
@@ -16,19 +17,19 @@ class TransactionParameterTabMixin:
         self._transaction_parameter_problem = None
         self.transaction_parameter_page = QWidget()
         layout = QVBoxLayout(self.transaction_parameter_page)
-        note = QLabel("$1, $2, … задаются отдельно для каждой команды. Значения хранятся только в памяти. "
-            "Пустое поле text — пустая строка; NULL отмечается явно. Подстановка не запускает SQL и не меняет исходный редактор.")
+        note = QLabel(tr("$1, $2, … задаются отдельно для каждой команды. Значения хранятся только в памяти. "
+            "Пустое поле text — пустая строка; NULL отмечается явно. Подстановка не запускает SQL и не меняет исходный редактор."))
         note.setWordWrap(True)
         layout.addWidget(note)
         row = QHBoxLayout()
-        self.transaction_parameter_button = QPushButton("Применить параметры локально")
-        self.transaction_parameter_status = QLabel("После локального разбора здесь появятся параметры.")
+        self.transaction_parameter_button = QPushButton(tr("Применить параметры локально"))
+        self.transaction_parameter_status = QLabel(tr("После локального разбора здесь появятся параметры."))
         self.transaction_parameter_status.setWordWrap(True)
         row.addWidget(self.transaction_parameter_button)
         row.addWidget(self.transaction_parameter_status, 1)
         layout.addLayout(row)
         self.transaction_parameter_table = QTableWidget(0, 5)
-        self.transaction_parameter_table.setHorizontalHeaderLabels(["Команда №", "Параметр", "Тип PostgreSQL", "NULL", "Значение"])
+        self.transaction_parameter_table.setHorizontalHeaderLabels([tr("Команда №"), tr("Параметр"), tr("Тип PostgreSQL"), "NULL", tr("Значение")])
         self.transaction_parameter_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.transaction_parameter_table.verticalHeader().setVisible(False)
         self.transaction_parameter_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -41,7 +42,7 @@ class TransactionParameterTabMixin:
         self._transaction_parameter_slots = ()
         self._transaction_parameter_problem = None
         self.transaction_parameter_table.setRowCount(0)
-        self.transaction_parameter_status.setText("Выполните локальный разбор для заполнения параметров.")
+        self.transaction_parameter_status.setText(tr("Выполните локальный разбор для заполнения параметров."))
 
     def _render_transaction_parameter_inputs(self):
         self._clear_transaction_parameters()
@@ -57,7 +58,7 @@ class TransactionParameterTabMixin:
             self.transaction_parameter_table.setItem(row, 0, QTableWidgetItem(str(slot.statement_number)))
             self.transaction_parameter_table.setItem(row, 1, QTableWidgetItem(f"${slot.position}"))
             kind = QComboBox()
-            kind.addItem("Выберите тип", None)
+            kind.addItem(tr("Выберите тип"), None)
             for type_name in PARAMETER_TYPES:
                 kind.addItem(type_name, type_name)
             kind.currentIndexChanged.connect(self._transaction_parameters_changed)
@@ -68,11 +69,11 @@ class TransactionParameterTabMixin:
             self.transaction_parameter_table.setCellWidget(row, 3, null)
             value = QLineEdit()
             value.setMaxLength(4000)
-            value.setPlaceholderText("Значение без SQL-кавычек; для text пустое поле = пустая строка")
+            value.setPlaceholderText(tr("Значение без SQL-кавычек; для text пустое поле = пустая строка"))
             value.textChanged.connect(self._transaction_parameters_changed)
             self.transaction_parameter_table.setCellWidget(row, 4, value)
         self.transaction_parameter_status.setText(
-            f"Параметров: {len(slots)}. Задайте типы/значения и примените локально." if slots else "Позиционных параметров нет.")
+            tr('Параметров: {0}. Задайте типы/значения и примените локально.', len(slots)) if slots else tr("Позиционных параметров нет."))
 
     def _transaction_parameter_null_changed(self, checked):
         sender = self.sender()
@@ -97,8 +98,8 @@ class TransactionParameterTabMixin:
         if had_plans:
             self._render_transaction_inventory()
         self.transaction_views.setCurrentIndex(view)
-        self.transaction_parameter_status.setText("Типы/значения изменены. Примените параметры заново; прежние планы и пробы сброшены.")
-        self.transaction_status.setText("Параметры изменены. Прежние планы/кандидаты/пробы сброшены; примените новые значения локально.")
+        self.transaction_parameter_status.setText(tr("Типы/значения изменены. Примените параметры заново; прежние планы и пробы сброшены."))
+        self.transaction_status.setText(tr("Параметры изменены. Прежние планы/кандидаты/пробы сброшены; примените новые значения локально."))
         if view == 5:
             self._show_transaction_parameters()
         self._sync_transaction_controls()
@@ -111,7 +112,7 @@ class TransactionParameterTabMixin:
             for row, slot in enumerate(self._transaction_parameter_slots):
                 type_name = self.transaction_parameter_table.cellWidget(row, 2).currentData()
                 if type_name is None:
-                    raise ValueError(f"Команда {slot.statement_number}, ${slot.position}: выберите тип PostgreSQL.")
+                    raise ValueError(tr('Команда {0}, ${1}: выберите тип PostgreSQL.', slot.statement_number, slot.position))
                 values.append(ParameterValue(slot.statement_number, slot.position, type_name,
                     self.transaction_parameter_table.cellWidget(row, 4).text(),
                     self.transaction_parameter_table.cellWidget(row, 3).isChecked()))
@@ -121,8 +122,8 @@ class TransactionParameterTabMixin:
             return
         self._transaction_binding = bound
         self.transaction_parameter_status.setText(
-            f"Применено локально: {len(bound.parameters)} параметров. SQL не запускался; это сценарий указанных значений, не production generic-plan.")
-        self.transaction_status.setText("Параметры применены локально; SQL не запускался. Теперь можно получить оценочные планы для этих значений.")
+            tr('Применено локально: {0} параметров. SQL не запускался; это сценарий указанных значений, не production generic-plan.', len(bound.parameters)))
+        self.transaction_status.setText(tr("Параметры применены локально; SQL не запускался. Теперь можно получить оценочные планы для этих значений."))
         self.transaction_views.setCurrentIndex(5)
         self._show_transaction_parameters()
         self._sync_transaction_controls()
@@ -133,7 +134,7 @@ class TransactionParameterTabMixin:
             raise ValueError(self._transaction_parameter_problem)
         if self._transaction_parameter_slots:
             if self._transaction_binding is None or self._transaction_binding.source_sql != text:
-                raise ValueError("Задайте типы/значения во вкладке «Параметры SQL» и примените их локально.")
+                raise ValueError(tr("Задайте типы/значения во вкладке «Параметры SQL» и примените их локально."))
             return self._transaction_binding.sql_text
         return text
 
@@ -157,13 +158,13 @@ class TransactionParameterTabMixin:
     def _show_transaction_parameters(self):
         if self.transaction_views.currentIndex() != 5:
             return
-        lines = ["ТИПИЗИРОВАННЫЕ ПАРАМЕТРЫ — ЛОКАЛЬНЫЙ СЦЕНАРИЙ ЗНАЧЕНИЙ",
-            "$1 имеет отдельное значение в каждой команде. Исходный текст слева не меняется.",
-            "Значения не сохраняются в настройки/историю и не используются для обучения. SQL здесь не запускается.",
-            "Оценка/пробы относятся только к указанным значениям, не к generic-plan production PREPARE.",
-            "Поддерживаются только встроенные скалярные типы. Имена таблиц/столбцов, массивы, :name и ? не поддерживаются.", ""]
+        lines = [tr("ТИПИЗИРОВАННЫЕ ПАРАМЕТРЫ — ЛОКАЛЬНЫЙ СЦЕНАРИЙ ЗНАЧЕНИЙ"),
+            tr("$1 имеет отдельное значение в каждой команде. Исходный текст слева не меняется."),
+            tr("Значения не сохраняются в настройки/историю и не используются для обучения. SQL здесь не запускается."),
+            tr("Оценка/пробы относятся только к указанным значениям, не к generic-plan production PREPARE."),
+            tr("Поддерживаются только встроенные скалярные типы. Имена таблиц/столбцов, массивы, :name и ? не поддерживаются."), ""]
         if self._transaction_binding is not None:
-            lines.extend(("SQL СО ЗНАЧЕНИЯМИ (может содержать чувствительные данные):", self._transaction_binding.sql_text))
+            lines.extend((tr("SQL СО ЗНАЧЕНИЯМИ (может содержать чувствительные данные):"), self._transaction_binding.sql_text))
         else:
-            lines.append(self._transaction_parameter_problem or "Параметры ещё не применены. Заполните таблицу типов/значений.")
+            lines.append(self._transaction_parameter_problem or tr("Параметры ещё не применены. Заполните таблицу типов/значений."))
         self.transaction_details.setPlainText("\n".join(lines))

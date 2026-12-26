@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import median
 
+from .i18n import tr
 from .config import DatabaseSettings
 from .explain import _assert_read_only_query
 from .plan_features import extract_plan_features
@@ -64,62 +65,62 @@ def sql_rewrite_rules():
     return (
         (
             "count-positive-to-exists",
-            "Заменить проверку COUNT(*) > 0 на EXISTS",
+            tr("Заменить проверку COUNT(*) > 0 на EXISTS"),
             _rewrite_positive_counts,
         ),
         (
             "count-zero-to-not-exists",
-            "Заменить проверку COUNT(*) = 0 на NOT EXISTS",
+            tr("Заменить проверку COUNT(*) = 0 на NOT EXISTS"),
             _rewrite_zero_counts,
         ),
         (
             "or-equality-to-in",
-            "Заменить цепочку OR по одному столбцу на IN",
+            tr("Заменить цепочку OR по одному столбцу на IN"),
             _rewrite_or_equalities,
         ),
         (
             "range-to-between",
-            "Заменить две границы диапазона на BETWEEN",
+            tr("Заменить две границы диапазона на BETWEEN"),
             _rewrite_ranges,
         ),
         (
             "subquery-order-without-limit",
-            "Удалить лишний ORDER BY из подзапроса без LIMIT",
+            tr("Удалить лишний ORDER BY из подзапроса без LIMIT"),
             _rewrite_subquery_orders,
         ),
         (
             "inline-reused-cte",
-            "Проверить NOT MATERIALIZED для повторно используемого CTE",
+            tr("Проверить NOT MATERIALIZED для повторно используемого CTE"),
             _rewrite_reused_ctes,
         ),
         (
             "non-aggregate-having-filter",
-            "Перенести неагрегатный фильтр из HAVING в WHERE",
+            tr("Перенести неагрегатный фильтр из HAVING в WHERE"),
             _rewrite_non_aggregate_having,
         ),
         (
             "scalar-aggregate-to-grouped-join",
-            "Заменить построчный агрегат предварительной группировкой и LEFT JOIN",
+            tr("Заменить построчный агрегат предварительной группировкой и LEFT JOIN"),
             _rewrite_scalar_aggregates,
         ),
         (
             "distinct-inner-join-to-exists",
-            "Заменить фильтрующие INNER JOIN проверкой EXISTS",
+            tr("Заменить фильтрующие INNER JOIN проверкой EXISTS"),
             _rewrite_distinct_join,
         ),
         (
             "in-filter-to-exists",
-            "Проверить EXISTS вместо положительного IN в фильтре",
+            tr("Проверить EXISTS вместо положительного IN в фильтре"),
             _rewrite_in_filter,
         ),
         (
             "shared-scalar-aggregates-to-grouped-join",
-            "Объединить коррелированные агрегаты в одну группировку и LEFT JOIN",
+            tr("Объединить коррелированные агрегаты в одну группировку и LEFT JOIN"),
             _rewrite_shared_scalar_aggregates,
         ),
         (
             "materialize-aggregate-before-window",
-            "Проверить MATERIALIZED для агрегирующего CTE перед оконной функцией",
+            tr("Проверить MATERIALIZED для агрегирующего CTE перед оконной функцией"),
             _rewrite_materialized_window_input,
         ),
     )
@@ -174,7 +175,7 @@ def generate_sql_rewrites(
             seen_sql.add(rendered)
             candidates.append(SQLRewriteCandidate(
                 f"combined:{first_id}+{second_id}",
-                f"Сочетание: {first_title}; {second_title}", rendered,
+                tr('Сочетание: {0}; {1}', first_title, second_title), rendered,
             ))
             combined_count += 1
     return tuple(candidates)
@@ -265,7 +266,7 @@ def _evaluate_sql_rewrites(
     if _candidates is not None:
         from sqlglot import parse_one
         if any(parse_one(original_sql, read="postgres") == parse_one(item.sql_text, read="postgres") for item in candidates):
-            raise ValueError("Вариант SQL совпадает с исходным: изменилось только оформление")
+            raise ValueError(tr("Вариант SQL совпадает с исходным: изменилось только оформление"))
     if not candidates:
         return SQLRewritePlan(
             original_sql,
@@ -415,7 +416,7 @@ def evaluate_sql_variant(original_sql: str, variant_sql: str,
     """Verify and measure an explicitly supplied SELECT without replacing the source."""
     return evaluate_sql_rewrites(
         original_sql, settings, _candidates=(SQLRewriteCandidate(
-            "editor-variant", "Вариант из правого редактора", variant_sql),), **kwargs,
+            "editor-variant", tr("Вариант из правого редактора"), variant_sql),), **kwargs,
     )
 
 

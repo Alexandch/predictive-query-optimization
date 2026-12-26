@@ -7,6 +7,7 @@ import time
 import psycopg
 from sqlglot import exp, parse_one
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .config import DatabaseSettings
 from .index_actions import IndexAction
@@ -144,7 +145,7 @@ def _accesses(tree, number, metadata, notes):
         try:
             catalog = cte_catalog(tree, {key: relation.columns for key, relation in metadata.items()})
         except ValueError:
-            notes.add(f'Команда {number}: происхождение CTE не доказано; внешние условия не переносились на физические таблицы.')
+            notes.add(tr('Команда {0}: происхождение CTE не доказано; внешние условия не переносились на физические таблицы.', number))
     result = []
     for context in tree.walk():
         if not isinstance(context, (exp.Select, exp.Update, exp.Delete)):
@@ -196,7 +197,7 @@ def _accesses(tree, number, metadata, notes):
             matches = [(item, mappings[alias][name]) for alias, item in accesses.items() if name in mappings[alias]]
             if len(matches) != 1:
                 if len(matches) > 1:
-                    notes.add(f"Команда {number}: неоднозначный столбец {column.name}; кандидат по нему не строился.")
+                    notes.add(tr('Команда {0}: неоднозначный столбец {1}; кандидат по нему не строился.', number, column.name))
                 return None
             return matches[0]
 
@@ -222,7 +223,7 @@ def _accesses(tree, number, metadata, notes):
         for predicate in predicates:
             for term in _terms(predicate):
                 if isinstance(term, exp.Or):
-                    notes.add(f"Команда {number}: ветви OR не объединялись в составной индекс.")
+                    notes.add(tr('Команда {0}: ветви OR не объединялись в составной индекс.', number))
                     continue
                 if isinstance(term, (exp.EQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
                     if direct_value(term.this) and direct_value(term.expression):
@@ -251,9 +252,9 @@ def _lookup_reason(access, action):
         return None
     first = action.key_columns[0]
     if first in (*access.equalities, *access.ranges):
-        return f"Ведущий ключ {first} встречается в прямом условии фильтра/соединения."
+        return tr('Ведущий ключ {0} встречается в прямом условии фильтра/соединения.', first)
     if access.ordering and first == access.ordering[0]:
-        return f"Ведущий ключ {first} встречается первым в ORDER BY."
+        return tr('Ведущий ключ {0} встречается первым в ORDER BY.', first)
     return None
 
 
@@ -349,7 +350,7 @@ def build_transaction_index_report(inspection: TransactionInspection, plans, met
                 try:
                     action = IndexAction.create(*access.relation, key, payload)
                 except ValueError:
-                    notes.add("Некоторые идентификаторы не поддерживаются форматом индексных кандидатов.")
+                    notes.add(tr("Некоторые идентификаторы не поддерживаются форматом индексных кандидатов."))
                     continue
                 if len(actions) >= 128 and action not in actions:
                     truncated = True
@@ -382,14 +383,14 @@ def build_transaction_index_report(inspection: TransactionInspection, plans, met
                 continue
             overlap = tuple(sorted(set((*action.key_columns, *action.include_columns)) & columns)) if columns is not None else ()
             if kind == "update" and columns is not None:
-                message = (f"UPDATE меняет столбцы ключа/INCLUDE: {', '.join(overlap)}; риск дополнительного обслуживания и потери HOT."
-                    if overlap else "UPDATE не меняет ключ/INCLUDE этого кандидата; нулевые издержки не гарантированы (HOT зависит и от других условий).")
+                message = (tr('UPDATE меняет столбцы ключа/INCLUDE: {0}; риск дополнительного обслуживания и потери HOT.', ', '.join(overlap))
+                    if overlap else tr("UPDATE не меняет ключ/INCLUDE этого кандидата; нулевые издержки не гарантированы (HOT зависит и от других условий)."))
                 if isinstance(trees[number],exp.Insert):
-                    message='Возможная ветвь ON CONFLICT DO UPDATE: '+message
+                    message=tr('Возможная ветвь ON CONFLICT DO UPDATE: ')+message
             elif kind == "delete":
-                message = "DELETE создаёт мёртвые версии; дополнительный индекс увеличивает последующее обслуживание/очистку."
+                message = tr("DELETE создаёт мёртвые версии; дополнительный индекс увеличивает последующее обслуживание/очистку.")
             else:
-                message = "Запись требует обслуживания дополнительного индекса; величина замедления не измерялась."
+                message = tr("Запись требует обслуживания дополнительного индекса; величина замедления не измерялась.")
             impacts.append(IndexWriteImpact(number, kind, overlap, message))
         candidates.append(TransactionIndexCandidate(action, tuple(uses[key] for key in sorted(uses)),
             tuple(impacts), covered, key_covered, relation))
@@ -399,9 +400,9 @@ def build_transaction_index_report(inspection: TransactionInspection, plans, met
         len(item.action.include_columns), len(item.action.key_columns),
         item.action.schema_name, item.action.table_name, item.action.key_columns, item.action.include_columns))
     if len(eligible) != sum(item.kind not in CONTROL_KINDS for item in inspection.statements):
-        notes.add("Не все команды имеют допустимые планы; список кандидатов и оценка влияния могут быть неполными.")
-    notes.add("Это структурные кандидаты, не доказанное ускорение. Направления сортировки/NULLS и селективность требуют проверки планом с индексом.")
-    notes.add("Издержки записи качественные: частоты, изменённые строки, генерируемые столбцы, триггеры, каскады и конкурентная нагрузка не воспроизводились.")
+        notes.add(tr("Не все команды имеют допустимые планы; список кандидатов и оценка влияния могут быть неполными."))
+    notes.add(tr("Это структурные кандидаты, не доказанное ускорение. Направления сортировки/NULLS и селективность требуют проверки планом с индексом."))
+    notes.add(tr("Издержки записи качественные: частоты, изменённые строки, генерируемые столбцы, триггеры, каскады и конкурентная нагрузка не воспроизводились."))
     return TransactionIndexReport(plans.database_name, tuple(candidates), tuple(sorted(notes)), truncated,
         tuple(metadata[key] for key in sorted(metadata)))
 
@@ -454,7 +455,7 @@ def collect_transaction_index_candidates(sql_text, settings: DatabaseSettings, *
     control.check()
     inspection = inspect_transaction(sql_text)
     if inspection != plans.inspection or settings.dbname != plans.database_name:
-        raise ValueError("Оценочные планы не соответствуют текущему SQL/базе. Получите планы заново.")
+        raise ValueError(tr("Оценочные планы не соответствуют текущему SQL/базе. Получите планы заново."))
     eligible = {item.number for item in inspection.statements
                 if any(plan.number == item.number and plan.status == "planned" for plan in plans.statements)
                 and planning_restriction(item, settings) is None}
@@ -467,11 +468,11 @@ def collect_transaction_index_candidates(sql_text, settings: DatabaseSettings, *
             if (relation := _relation(table)) and relation[0] in settings.allowed_schemas)
     metadata, notes = {}, []
     if not eligible:
-        notes.append("Нет команд с допустимыми оценочными планами; сначала получите планы.")
+        notes.append(tr("Нет команд с допустимыми оценочными планами; сначала получите планы."))
     elif relations:
         deadline = time.monotonic() + 30
         if len(relations) > 64:
-            notes.append("Метаданные ограничены первыми 64 таблицами; список кандидатов неполный.")
+            notes.append(tr("Метаданные ограничены первыми 64 таблицами; список кандидатов неполный."))
         with psycopg.connect(**settings.connection_kwargs(), autocommit=True) as connection:
             with control.monitor(connection), connection.transaction(force_rollback=True):
                 connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -479,10 +480,10 @@ def collect_transaction_index_candidates(sql_text, settings: DatabaseSettings, *
                 connection.execute("SELECT set_config('statement_timeout', %s, true)", (str(min(30_000, max(1, settings.statement_timeout_ms))),))
                 connection.execute("SET LOCAL lock_timeout = '1s'")
                 for schema, table in sorted(relations)[:64]:
-                    control.report(f"Индексные кандидаты: метаданные {schema}.{table}; без создания индексов…")
+                    control.report(tr('Индексные кандидаты: метаданные {0}.{1}; без создания индексов…', schema, table))
                     remaining_ms = int((deadline - time.monotonic()) * 1000)
                     if remaining_ms < 2:
-                        notes.append("Бюджет чтения метаданных 30 с исчерпан; список кандидатов неполный.")
+                        notes.append(tr("Бюджет чтения метаданных 30 с исчерпан; список кандидатов неполный."))
                         break
                     try:
                         with connection.transaction(force_rollback=True):
@@ -492,10 +493,10 @@ def collect_transaction_index_candidates(sql_text, settings: DatabaseSettings, *
                         if relation is not None:
                             metadata[schema, table] = relation
                         else:
-                            notes.append(f"{schema}.{table}: таблица недоступна или это не обычная/секционированная таблица.")
+                            notes.append(tr('{0}.{1}: таблица недоступна или это не обычная/секционированная таблица.', schema, table))
                     except psycopg.Error as exc:
                         control.check()
-                        notes.append(f"{schema}.{table}: метаданные не получены (PostgreSQL {exc.sqlstate}).")
+                        notes.append(tr('{0}.{1}: метаданные не получены (PostgreSQL {2}).', schema, table, exc.sqlstate))
     control.check()
     result = build_transaction_index_report(inspection, plans, metadata, eligible=eligible, extra_notes=notes)
     control.check()

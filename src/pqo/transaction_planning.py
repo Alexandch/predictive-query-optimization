@@ -8,6 +8,7 @@ import psycopg
 from sqlglot import exp, parse_one
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .config import DatabaseSettings
 from .transaction_inspection import TransactionInspection, TransactionStatement, inspect_transaction
@@ -37,23 +38,23 @@ def planning_restriction(statement: TransactionStatement, settings: DatabaseSett
     """Conservative preflight, not a security sandbox for a hostile database."""
     if statement.kind in CONTROL_KINDS:
         if statement.kind == 'set_role':
-            return 'Роль для оценочных планов чтения и записи; пользовательский SQL не выполняется.'
-        return 'Управление транзакцией: отдельного плана нет; при получении планов команда не выполняется.'
+            return tr('Роль для оценочных планов чтения и записи; пользовательский SQL не выполняется.')
+        return tr('Управление транзакцией: отдельного плана нет; при получении планов команда не выполняется.')
     if statement.kind == 'call':
-        return 'Для CALL PostgreSQL не выдаёт EXPLAIN. На копиях проверяются вызов и итоговые данные.'
+        return tr('Для CALL PostgreSQL не выдаёт EXPLAIN. На копиях проверяются вызов и итоговые данные.')
     node = parse_one(statement.sql, read="postgres")
     if not statement.supported_structure:
-        return "Этот тип команды пока не поддерживается для получения плана."
+        return tr("Этот тип команды пока не поддерживается для получения плана.")
     if node.find(exp.Into) is not None or node.find(exp.Lock) is not None:
-        return "SELECT INTO и явные блокировки строк пока не поддерживаются."
+        return tr("SELECT INTO и явные блокировки строк пока не поддерживаются.")
     if node.find(exp.Parameter, exp.Placeholder) is not None:
-        return "Подставьте конкретные значения параметров вместо $1, :name или ?."
+        return tr("Подставьте конкретные значения параметров вместо $1, :name или ?.")
     if node.find(exp.Anonymous) is not None:
-        return "Планирование неизвестных функций отключено: их побочные эффекты не установлены."
+        return tr("Планирование неизвестных функций отключено: их побочные эффекты не установлены.")
     forbidden = (exp.Command, exp.Create, exp.Drop, exp.Alter, exp.Copy, exp.Merge,
                  exp.Transaction, exp.Commit, exp.Rollback)
     if any(isinstance(item, forbidden) for item in node.walk()):
-        return "Вложенная команда не поддерживается для получения плана."
+        return tr("Вложенная команда не поддерживается для получения плана.")
     # A CTE reference is not a physical relation. Resolve it by lexical scope,
     # not a global set of aliases (which would hide unrelated unqualified tables).
     cte_references = set()
@@ -66,14 +67,14 @@ def planning_restriction(statement: TransactionStatement, settings: DatabaseSett
                 if isinstance(source_node, exp.Table) and isinstance(source, Scope):
                     cte_references.add(id(source_node))
     except Exception:
-        return "Не удалось однозначно разрешить области видимости таблиц и CTE."
+        return tr("Не удалось однозначно разрешить области видимости таблиц и CTE.")
     for table in node.find_all(exp.Table):
         if id(table) in cte_references:
             continue
         if table.catalog or not table.db or not isinstance(table.this, exp.Identifier):
-            return "Используйте явные имена схема.таблица для всех физических таблиц."
+            return tr("Используйте явные имена схема.таблица для всех физических таблиц.")
         if table.db not in settings.allowed_schemas:
-            return f"Схема {table.db} не входит в разрешённые схемы подключения."
+            return tr('Схема {0} не входит в разрешённые схемы подключения.', table.db)
     return None
 
 
@@ -118,10 +119,10 @@ def collect_transaction_plans(
                 remaining_ms = int((deadline - time.monotonic()) * 1000)
                 if remaining_ms <= 0:
                     results.append(StatementPlan(item.number, "budget_exhausted",
-                        "Исчерпан общий бюджет получения планов (90 с)."))
+                        tr("Исчерпан общий бюджет получения планов (90 с).")))
                     continue
                 timeout_ms = min(max(1, settings.statement_timeout_ms), 30_000, remaining_ms)
-                control.report(f"Оценочный план команды {item.number}/{len(inspection.statements)}; без выполнения…")
+                control.report(tr('Оценочный план команды {0}/{1}; без выполнения…', item.number, len(inspection.statements)))
                 try:
                     # Roll back each savepoint to release its locks. Recover from
                     # one timeout/error without aborting the remaining inventory.
@@ -131,13 +132,13 @@ def collect_transaction_plans(
                         plan = connection.execute("EXPLAIN (FORMAT JSON) " + item.sql).fetchone()[0]
                         if not isinstance(plan, list) or not plan or "Plan" not in plan[0]:
                             raise ValueError("PostgreSQL returned an invalid estimated plan")
-                    results.append(StatementPlan(item.number, "planned", "Оценочный план; команда не выполнялась.", plan))
+                    results.append(StatementPlan(item.number, "planned", tr("Оценочный план; команда не выполнялась."), plan))
                 except psycopg.Error as exc:
                     control.check()
                     if exc.sqlstate == "57014":
-                        message = "Получение плана отменено сервером или превышен statement_timeout."
+                        message = tr("Получение плана отменено сервером или превышен statement_timeout.")
                     elif exc.sqlstate == "55P03":
-                        message = "Не удалось получить блокировку за отведённое время."
+                        message = tr("Не удалось получить блокировку за отведённое время.")
                     else:
                         message = f"PostgreSQL [{exc.sqlstate or 'error'}]: {exc.diag.message_primary or type(exc).__name__}"
                     results.append(StatementPlan(item.number, "error", message))

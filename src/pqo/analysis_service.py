@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Callable
 
+from .i18n import tr
 from .calibration import CalibrationObservation, calibrate_query
 from .config import DatabaseSettings
 from .database_features import collect_database_features
@@ -116,7 +117,7 @@ def analyze_query(
     calibration_sample_count = 0
     estimate_source = "ml"
     error_mae_ms = model_error_mae_ms(xgboost_model_path)
-    error_source = "контрольная MAE модели" if error_mae_ms is not None else None
+    error_source = tr("контрольная MAE модели") if error_mae_ms is not None else None
     if (
         calibration_profile_path is not None
         and Path(calibration_profile_path).is_file()
@@ -140,11 +141,11 @@ def analyze_query(
         if local_error is not None:
             estimate_source = "exact_history"
             error_mae_ms = local_error
-            error_source = "автокалибровка точного SQL"
+            error_source = tr("автокалибровка точного SQL")
         elif profile.improves_mae and profile.calibrated_mae_ms is not None:
             error_mae_ms = profile.calibrated_mae_ms
             error_source = (
-                f"локальная калибровка, {profile.unique_query_count} разных SQL"
+                tr('локальная калибровка, {0} разных SQL', profile.unique_query_count)
             )
         if estimate_source == "ml" and calibration_factor != 1.0:
             estimate_source = "database_profile"

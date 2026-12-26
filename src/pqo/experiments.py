@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 from typing import Any, Iterable
 
+from .i18n import tr
 from .history import HistoryRecord
 from .training import GROUP_COLUMN, MODEL_FEATURES, TARGET_COLUMN
 
@@ -150,26 +151,26 @@ def assess_candidate(
             candidate = candidate_metrics.get(section, {})
             baseline = baseline_metrics.get(section, {})
             if candidate.get("r2", float("-inf")) < baseline.get("r2", float("inf")):
-                return PromotionDecision(False, f"R² ухудшился в {section}.")
+                return PromotionDecision(False, tr('R² ухудшился в {0}.', section))
             if candidate.get("mae_ms", float("inf")) > baseline.get("mae_ms", float("-inf")):
-                return PromotionDecision(False, f"MAE ухудшилась в {section}.")
-        return PromotionDecision(True, "R² и MAE не хуже текущей XGBoost-модели.")
+                return PromotionDecision(False, tr('MAE ухудшилась в {0}.', section))
+        return PromotionDecision(True, tr("R² и MAE не хуже текущей XGBoost-модели."))
 
     if model_kind == "dqn":
         if candidate_metrics.get("split_mode") != "parameter":
             return PromotionDecision(
                 False,
-                "Stress-модель нельзя назначить основной без parameter-оценки.",
+                tr("Stress-модель нельзя назначить основной без parameter-оценки."),
             )
         if candidate_metrics.get("recommendation_accuracy", -1.0) < baseline_metrics.get(
             "recommendation_accuracy", 2.0
         ):
-            return PromotionDecision(False, "Recommendation accuracy стала ниже.")
+            return PromotionDecision(False, tr("Recommendation accuracy стала ниже."))
         if candidate_metrics.get("mean_regret", float("inf")) > baseline_metrics.get(
             "mean_regret", float("-inf")
         ):
-            return PromotionDecision(False, "Mean regret стал выше.")
-        return PromotionDecision(True, "Accuracy и regret не хуже текущей DQN-модели.")
+            return PromotionDecision(False, tr("Mean regret стал выше."))
+        return PromotionDecision(True, tr("Accuracy и regret не хуже текущей DQN-модели."))
 
     raise ValueError("model_kind must be 'xgboost' or 'dqn'")
 

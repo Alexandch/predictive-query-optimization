@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 from uuid import uuid4
 
+from .i18n import tr
+
 
 TRIAL_SHA256 = "0958ca642d1e7e782bdb72ec401fae83db27096498d8bb1cbb67ebdec8297b7f"
 TRIAL_STATE_KEY = "xgb_trial_state"
@@ -20,14 +22,14 @@ def file_sha(path):
 def validate_trial(path):
     path = Path(path).resolve()
     if file_sha(path) != TRIAL_SHA256:
-        raise ValueError("Тестовые веса не совпадают с проверенным кандидатом")
+        raise ValueError(tr("Тестовые веса не совпадают с проверенным кандидатом"))
     from .model_cache import load_joblib_model
     from .plan_features import PLAN_FLOW_FEATURES
 
     artifact = load_joblib_model(path)
     if (artifact.get("feature_version") != "plan-v1" or artifact.get("requires_query_execution") is not False
             or not set(PLAN_FLOW_FEATURES) <= set(artifact.get("model_features", []))):
-        raise ValueError("Неподдерживаемый контракт тестовой модели")
+        raise ValueError(tr("Неподдерживаемый контракт тестовой модели"))
     return path
 
 
@@ -38,7 +40,7 @@ def install_trial(source, destination):
     required = {"validation", "acceptance", "regression", "paired_interval"}
     if (report.get("selected") != source.name or report.get("external_quality_pass") is not True
             or set(report.get("checks", {})) != required or not all(report["checks"].values())):
-        raise ValueError("Кандидат не прошёл внешний протокол тестового подключения")
+        raise ValueError(tr("Кандидат не прошёл внешний протокол тестового подключения"))
     validate_trial(source / MODEL_FILES[0])
     for name in MODEL_FILES:
         if not (source / name).is_file():
@@ -46,7 +48,7 @@ def install_trial(source, destination):
     if destination.exists():
         if any(not (destination / name).is_file() or file_sha(destination / name) != file_sha(source / name)
                for name in MODEL_FILES):
-            raise FileExistsError("Каталог тестовой модели занят другими файлами")
+            raise FileExistsError(tr("Каталог тестовой модели занят другими файлами"))
         return destination / MODEL_FILES[0]
     destination.mkdir(parents=True)
     for name in MODEL_FILES:
@@ -79,7 +81,7 @@ def trial_state(preferences):
             raise ValueError("Invalid model rollback fingerprint")
         return state
     except (ValueError, TypeError) as exc:
-        raise ValueError("Не удалось прочитать сохранённые сведения об откате модели") from exc
+        raise ValueError(tr("Не удалось прочитать сохранённые сведения об откате модели")) from exc
 
 
 def materialize_trial(resource_path, destination):
@@ -105,7 +107,7 @@ def activate_trial(preferences, trial_path, current_path, backup_root):
     if current == trial:
         return trial
     if not current.is_file():
-        raise FileNotFoundError("Не найдены предыдущие веса для резервной копии")
+        raise FileNotFoundError(tr("Не найдены предыдущие веса для резервной копии"))
     previous_hash = file_sha(current)
     backup = Path(backup_root) / uuid4().hex
     backup.mkdir(parents=True, exist_ok=False)
@@ -115,7 +117,7 @@ def activate_trial(preferences, trial_path, current_path, backup_root):
             shutil.copy2(current.parent / name, backup / name)
     previous_copy = (backup / MODEL_FILES[0]).resolve()
     if file_sha(previous_copy) != previous_hash:
-        raise ValueError("Резервная копия предыдущих весов повреждена")
+        raise ValueError(tr("Резервная копия предыдущих весов повреждена"))
     state = {"trial_path": str(trial), "previous_path": str(current),
              "backup_path": str(previous_copy), "previous_sha256": previous_hash,
              "activated_utc": datetime.now(timezone.utc).isoformat()}
@@ -129,10 +131,10 @@ def activate_trial(preferences, trial_path, current_path, backup_root):
 def rollback_trial(preferences, current_path):
     state = trial_state(preferences)
     if not state or Path(current_path).resolve() != Path(state["trial_path"]).resolve():
-        raise ValueError("Тестовая модель сейчас не выбрана")
+        raise ValueError(tr("Тестовая модель сейчас не выбрана"))
     backup = Path(state["backup_path"])
     if file_sha(backup) != state["previous_sha256"]:
-        raise ValueError("Резервная копия повреждена; выбранная модель не изменена")
+        raise ValueError(tr("Резервная копия повреждена; выбранная модель не изменена"))
     original = Path(state["previous_path"])
     # Never overwrite a model changed independently after the trial started.
     target = original if original.is_file() and file_sha(original) == state["previous_sha256"] else backup

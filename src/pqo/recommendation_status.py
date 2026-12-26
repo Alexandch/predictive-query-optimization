@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from .i18n import tr
 from .config import DatabaseSettings
 
 
@@ -45,7 +46,7 @@ def decide_verified_index(analysis_id: int, decision: str, settings: DatabaseSet
             (analysis_id,),
         ).fetchone()
         if saved is None:
-            raise ValueError("Проверенный план из одного индекса не найден в истории.")
+            raise ValueError(tr("Проверенный план из одного индекса не найден в истории."))
         run_id, _, _, _, ddl = saved
         existing = connection.execute(
             """
@@ -114,8 +115,8 @@ def set_index_recommendation_status(
             ).fetchone()[0]
             if not ready:
                 raise RuntimeError(
-                    "Процедура смены статуса отсутствует. Администратору нужно применить "
-                    "database/init/013_recommendation_status.sql к служебной БД."
+                    tr("Процедура смены статуса отсутствует. Администратору нужно применить "
+                    "database/init/013_recommendation_status.sql к служебной БД.")
                 )
             timeout = str(max(1, settings.statement_timeout_ms))
             previous_timeouts = connection.execute(
@@ -137,8 +138,8 @@ def set_index_recommendation_status(
             )
     except psycopg.errors.ObjectNotInPrerequisiteState as exc:
         raise RecommendationStatusConflict(
-            "Статус рекомендации уже изменён. Обновите историю и повторно выберите решение."
+            tr("Статус рекомендации уже изменён. Обновите историю и повторно выберите решение.")
         ) from exc
     except psycopg.errors.NoDataFound as exc:
-        raise ValueError("Индексная рекомендация не найдена. Обновите историю.") from exc
+        raise ValueError(tr("Индексная рекомендация не найдена. Обновите историю.")) from exc
     return IndexRecommendationStatusUpdate(recommendation_id, expected.value, target.value)

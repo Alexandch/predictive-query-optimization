@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlglot import exp, parse_one
 from sqlglot.errors import ParseError
 
+from .i18n import tr
 from .transaction_context import (TransactionOptions, parse_replay_call, parse_transaction_control, split_transaction_sql)
 
 
@@ -72,7 +73,7 @@ def inspect_transaction(sql_text: str) -> TransactionInspection:
     if len(fragments) < 3 or begin is None or begin.kind != 'begin':
         raise ValueError("Expected BEGIN, one or more commands, and COMMIT or ROLLBACK")
     if ending is None or ending.kind not in {'commit','rollback'}:
-        raise ValueError('Нужен завершающий COMMIT или ROLLBACK без CHAIN.')
+        raise ValueError(tr('Нужен завершающий COMMIT или ROLLBACK без CHAIN.'))
     body = fragments[1:-1]
     if len(body) > 100:
         raise ValueError("At most 100 transaction commands can be inspected")
@@ -83,11 +84,11 @@ def inspect_transaction(sql_text: str) -> TransactionInspection:
         command = parse_transaction_control(fragment)
         if command is not None:
             if command.kind in {'begin','commit','rollback'}:
-                raise ValueError('Можно разобрать только одну полную транзакцию.')
+                raise ValueError(tr('Можно разобрать только одну полную транзакцию.'))
             if command.kind == 'set_transaction' and not context_open:
-                raise ValueError('SET TRANSACTION поддерживается только в начале, до запросов и SAVEPOINT.')
+                raise ValueError(tr('SET TRANSACTION поддерживается только в начале, до запросов и SAVEPOINT.'))
             if command.kind == 'set_role' and not context_open:
-                raise ValueError('SET LOCAL ROLE допускается один раз в начале, после всех SET TRANSACTION.')
+                raise ValueError(tr('SET LOCAL ROLE допускается один раз в начале, после всех SET TRANSACTION.'))
             context_open = context_open and command.kind == 'set_transaction'
             statements.append(TransactionStatement(number,command.kind,command.sql,(),False,True,(),command.options,command.savepoint))
             continue
@@ -95,7 +96,7 @@ def inspect_transaction(sql_text: str) -> TransactionInspection:
         if call := parse_replay_call(fragment):
             schema, name = call
             statements.append(TransactionStatement(number, 'call', f'CALL "{schema}"."{name}"()', (), True, True,
-                ('Процедура подлежит проверке каталога на лабораторном эталоне.',)))
+                (tr('Процедура подлежит проверке каталога на лабораторном эталоне.'),)))
             requires_copy = True
             continue
         try:

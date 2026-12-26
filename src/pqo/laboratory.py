@@ -14,6 +14,7 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
+from .i18n import tr
 from .analysis_control import AnalysisCancelled, AnalysisControl
 from .transaction_context import read_transaction_options
 
@@ -36,7 +37,7 @@ class LaboratoryError(RuntimeError):
         super().__init__(
             message
             + (
-                " Созданные базы сохранены для проверки: "
+                tr(" Созданные базы сохранены для проверки: ")
                 + ", ".join(x[0] for x in created)
                 + "."
                 if created
@@ -72,7 +73,7 @@ def postgres_tools(directory=None):
         if all(p.is_file() for p in pair):
             return pair
     raise LaboratoryError(
-        "Не найдены pg_dump и pg_restore. Установите клиентские утилиты PostgreSQL или укажите их папку bin."
+        tr("Не найдены pg_dump и pg_restore. Установите клиентские утилиты PostgreSQL или укажите их папку bin.")
     )
 
 
@@ -109,13 +110,13 @@ def _run_tool(command, settings, error_file, control, deadline):
             while process.poll() is None:
                 control.check()
                 if time.monotonic() > deadline:
-                    raise TimeoutError("Подготовка копии превысила лимит 20 минут.")
+                    raise TimeoutError(tr("Подготовка копии превысила лимит 20 минут."))
                 time.sleep(0.1)
             control.check()
             if process.returncode:
                 # Tool diagnostics can contain source row values or executable SQL.
                 raise LaboratoryError(
-                    f"{Path(command[0]).stem} не завершил копирование. Проверьте права, зависимости выбранных схем и версию утилит."
+                    tr('{0} не завершил копирование. Проверьте права, зависимости выбранных схем и версию утилит.', Path(command[0]).stem)
                 )
         finally:
             if process.poll() is None:
@@ -156,7 +157,7 @@ def prepare_laboratory(
         )
     ):
         raise LaboratoryError(
-            "Укажите новое имя копии до 56 ASCII-символов и пользовательские схемы; исходная и служебная БД не перезаписываются."
+            tr("Укажите новое имя копии до 56 ASCII-символов и пользовательские схемы; исходная и служебная БД не перезаписываются.")
         )
     dump, restore = postgres_tools(tools_directory)
     deadline = time.monotonic() + 1200
@@ -191,7 +192,7 @@ def prepare_laboratory(
         temporary.replace(manifest)
 
     try:
-        control.report("Проверяю подключение, выбранные схемы и свободные имена копий…")
+        control.report(tr("Проверяю подключение, выбранные схемы и свободные имена копий…"))
         with (
             psycopg.connect(**settings.connection_kwargs(), autocommit=True) as source,
             control.monitor(source),
@@ -206,7 +207,7 @@ def prepare_laboratory(
             }
             if existing != set(settings.allowed_schemas):
                 raise LaboratoryError(
-                    "Не все выбранные схемы найдены. Загрузите список схем заново."
+                    tr("Не все выбранные схемы найдены. Загрузите список схем заново.")
                 )
         with psycopg.connect(
             **admin.connection_kwargs(), autocommit=True, options=options
@@ -215,19 +216,19 @@ def prepare_laboratory(
                 "SELECT rolcreatedb OR rolsuper FROM pg_catalog.pg_roles WHERE rolname=current_user"
             ).fetchone()[0]:
                 raise LaboratoryError(
-                    "Для создания стенда роли нужно право CREATEDB. Используйте тестовый сервер с нужными правами."
+                    tr("Для создания стенда роли нужно право CREATEDB. Используйте тестовый сервер с нужными правами.")
                 )
             if connection.execute(
                 "SELECT datname FROM pg_catalog.pg_database WHERE datname=ANY(%s)",
                 ([working_database, reference],),
             ).fetchall():
                 raise LaboratoryError(
-                    "Это имя копии или эталона уже занято. Выберите другое имя; существующие базы не изменены."
+                    tr("Это имя копии или эталона уже занято. Выберите другое имя; существующие базы не изменены.")
                 )
         work_dir = Path(tempfile.mkdtemp(prefix="pqo-copy-"))
         archive, error_file = work_dir / "source.dump", work_dir / "tool-error.log"
         control.report(
-            "Создаю согласованный снимок выбранных схем: исходная БД продолжает работать…"
+            tr("Создаю согласованный снимок выбранных схем: исходная БД продолжает работать…")
         )
         command = [
             dump,
@@ -243,7 +244,7 @@ def prepare_laboratory(
         for schema in sorted(settings.allowed_schemas):
             command.append("--schema=" + sql.Identifier(schema).as_string())
         _run_tool(command, settings, error_file, control, deadline)
-        control.report("Создаю новый эталон для сравнения транзакций…")
+        control.report(tr("Создаю новый эталон для сравнения транзакций…"))
         with psycopg.connect(
             **admin.connection_kwargs(), autocommit=True, options=options
         ) as connection:
@@ -274,7 +275,7 @@ def prepare_laboratory(
                 connection.execute(
                     "DROP SCHEMA public"
                 )  # only our new, empty template0 database; no CASCADE
-        control.report("Восстанавливаю структуру и данные в новом эталоне…")
+        control.report(tr("Восстанавливаю структуру и данные в новом эталоне…"))
         _run_tool(
             [
                 restore,
@@ -300,7 +301,7 @@ def prepare_laboratory(
             control.monitor(connection),
         ):
             connection.execute("ANALYZE")
-        control.report("Создаю рабочую копию для отдельных запросов…")
+        control.report(tr("Создаю рабочую копию для отдельных запросов…"))
         with psycopg.connect(
             **admin.connection_kwargs(), autocommit=True, options=options
         ) as connection:
@@ -364,15 +365,15 @@ def prepare_laboratory(
         OSError,
     ) as exc:
         if isinstance(exc, AnalysisCancelled):
-            message = "Подготовка стенда отменена. Готовый стенд не зарегистрирован."
+            message = tr("Подготовка стенда отменена. Готовый стенд не зарегистрирован.")
         elif isinstance(exc, LaboratoryError):
             message = str(exc)
         elif isinstance(exc, TimeoutError):
             message = str(exc)
         elif getattr(exc, "sqlstate", None) == "42501":
-            message = "Недостаточно прав. Для создания стенда роли нужны CREATEDB и доступ к выбранным схемам."
+            message = tr("Недостаточно прав. Для создания стенда роли нужны CREATEDB и доступ к выбранным схемам.")
         else:
-            message = "Стенд не подготовлен. Проверьте подключение, права и свободное место; исходная БД не перезаписывалась."
+            message = tr("Стенд не подготовлен. Проверьте подключение, права и свободное место; исходная БД не перезаписывалась.")
         raise LaboratoryError(message, created) from None
     finally:
         if work_dir is not None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .i18n import tr
 from .config import DatabaseSettings
 from .analysis_control import AnalysisControl
 from .dqn_features import (
@@ -123,7 +124,7 @@ def _try_ranked_candidates(episode, actions, values, *, threshold, accepted_coun
         if not _should_measure_candidate(values[index], threshold, accepted_count):
             break
         previous_time = episode.state.current_time_ms
-        control.report(f"Проверка кандидата {number}/{min(len(ranked), max_candidates)} на шаге {accepted_count+1}…")
+        control.report(tr('Проверка кандидата {0}/{1} на шаге {2}…', number, min(len(ranked), max_candidates), accepted_count+1))
         try:
             with episode.candidate_trial() as trial:
                 transition = episode.step(actions[index])
@@ -140,7 +141,7 @@ def _try_ranked_candidates(episode, actions, values, *, threshold, accepted_coun
             if reason is None:
                 return index, transition, None
             last_reason = reason
-            control.report("Кандидат отклонён; пробные изменения откачены.")
+            control.report(tr("Кандидат отклонён; пробные изменения откачены."))
         except Exception as exc:
             control.check()
             if not _is_statement_timeout(exc):
@@ -181,7 +182,7 @@ def recommend_sequential_indexes(
         raise ValueError("Recommendation time thresholds must be non-negative")
     settings = settings or DatabaseSettings.from_env()
     control = control or AnalysisControl()
-    control.report("Загрузка модели рекомендаций…")
+    control.report(tr("Загрузка модели рекомендаций…"))
     resolved_model = str(Path(model_path).resolve())
     artifact = sequential_inference_metadata(resolved_model)
     if artifact.get("action_encoding_version") != SEQUENTIAL_ACTION_ENCODING:
@@ -204,7 +205,7 @@ def recommend_sequential_indexes(
             "SELECT set_config('statement_timeout', %s, true)",
             (f"{settings.statement_timeout_ms}ms",),
         )
-        control.report("Получение плана и признаков SQL…")
+        control.report(tr("Получение плана и признаков SQL…"))
         base_state = build_query_state(sql_text, connection=connection)
         with environment.episode(sql_text, connection=connection) as episode:
             baseline_time = episode.state.baseline_time_ms
@@ -216,7 +217,7 @@ def recommend_sequential_indexes(
                 if terminal_reason == "below_runtime_threshold":
                     break
                 generated_actions = list(episode.available_actions)
-                control.report("Оценка индексных кандидатов моделью…")
+                control.report(tr("Оценка индексных кандидатов моделью…"))
                 encoded_state = encode_sequential_state(base_state, episode.state)
                 generated_contexts = [
                     collect_action_database_context(action, connection=connection)
@@ -324,7 +325,7 @@ def recommend_sequential_indexes(
         candidate_checks=tuple(candidate_checks),
         max_candidates_per_step=max_candidates_per_step,
     )
-    control.report("Пробные изменения откачены. Подготовка результата…")
+    control.report(tr("Пробные изменения откачены. Подготовка результата…"))
     if persist:
         from .repository import save_sequential_analysis
 

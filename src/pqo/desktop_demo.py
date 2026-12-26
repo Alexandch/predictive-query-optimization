@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QScrollArea, QToolBar, QVBoxLayout,
 )
 
+from .i18n import LANGUAGES, set_language, tr
 from .analysis_control import AnalysisControl
 from .app_paths import resource_root
 from .config import DatabaseSettings
@@ -137,31 +138,31 @@ class DesktopDemo:
         self.review_dialog = None
         self.stages = tuple(self._stages())
         self.transaction_archive = TransactionDemoResults()
-        window.transaction_views.addTab(self.transaction_archive, "Результаты демо")
+        window.transaction_views.addTab(self.transaction_archive, tr("Результаты демо"))
         window.transaction_views.currentChanged.connect(self._sync_archive_view)
         self.transaction_archive.selector.currentIndexChanged.connect(self._archive_selection_changed)
-        window.transaction_sections.addItem("Результаты демо")
+        window.transaction_sections.addItem(tr("Результаты демо"))
         sections = window.transaction_sections
         sections.item(sections.count() - 1).setSizeHint(sections.item(0).sizeHint())
 
-        self.toolbar = QToolBar("Демонстрация", window)
+        self.toolbar = QToolBar(tr("Демонстрация"), window)
         self.toolbar.setMovable(False)
         window.addToolBar(Qt.ToolBarArea.BottomToolBarArea, self.toolbar)
-        self.label = QLabel("Демонстрация")
+        self.label = QLabel(tr("Демонстрация"))
         self.label.setFixedWidth(310)
         self.toolbar.addWidget(self.label)
-        self.pause = QPushButton("Пауза")
+        self.pause = QPushButton(tr("Пауза"))
         self.pause.setCheckable(True)
-        self.pause.toggled.connect(lambda paused: self.pause.setText("Продолжить" if paused else "Пауза"))
+        self.pause.toggled.connect(lambda paused: self.pause.setText(tr("Продолжить") if paused else tr("Пауза")))
         self.toolbar.addWidget(self.pause)
-        self.next_button = QPushButton("Следующий этап")
+        self.next_button = QPushButton(tr("Следующий этап"))
         self.next_button.clicked.connect(self._next_now)
         self.toolbar.addWidget(self.next_button)
         self.results = QComboBox()
         self.results.setMinimumContentsLength(20)
         self.results.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.toolbar.addWidget(self.results)
-        self.review = QPushButton("Показать результат")
+        self.review = QPushButton(tr("Показать результат"))
         self.review.setEnabled(False)
         self.review.clicked.connect(self._show_result)
         self.toolbar.addWidget(self.review)
@@ -197,7 +198,7 @@ class DesktopDemo:
         except OSError as exc:
             # Windows readers can deny replacement while they have the file open.
             if self.report_error is None:
-                print(f"Не удалось обновить report.json. Результаты доступны в окне. {exc}", flush=True)
+                print(tr('Не удалось обновить report.json. Результаты доступны в окне. {0}', exc), flush=True)
             self.report_error = exc
         else:
             self.report_error = None
@@ -247,9 +248,9 @@ class DesktopDemo:
     @staticmethod
     def _console_help():
         print(
-            "Команды (подтверждайте Enter): Enter или next — дальше, prev — назад, "
+            tr("Команды (подтверждайте Enter): Enter или next — дальше, prev — назад, "
             "list — список этапов, show N — открыть этап, pause — пауза, "
-            "run — автопрогон, quit — выход, help — подсказка.",
+            "run — автопрогон, quit — выход, help — подсказка."),
             flush=True,
         )
 
@@ -258,15 +259,15 @@ class DesktopDemo:
         command = tokens[0] if tokens else "next"
         if command == "list":
             for index, stage in enumerate(self.stages):
-                state = "готово" if index < len(self.records) else (
-                    "выполняется" if stage is self.running and not self.finished else "ожидается"
+                state = tr("готово") if index < len(self.records) else (
+                    tr("выполняется") if stage is self.running and not self.finished else tr("ожидается")
                 )
                 print(f"{index + 1:2}. {stage.title} [{state}]", flush=True)
         elif command == "show":
             try:
                 index = int(tokens[1]) - 1
             except (IndexError, ValueError):
-                print("Введите show и номер этапа из list.", flush=True)
+                print(tr("Введите show и номер этапа из list."), flush=True)
                 return
             self._show_result_index(index)
         elif command == "prev":
@@ -276,7 +277,7 @@ class DesktopDemo:
             self._console_next()
         elif command == "pause":
             self.pause.setChecked(True)
-            print("Пауза перед следующим этапом.", flush=True)
+            print(tr("Пауза перед следующим этапом."), flush=True)
         elif command == "run":
             if not self.finished and not self.cleaning and not self.stopping:
                 self.step_mode = False
@@ -286,16 +287,16 @@ class DesktopDemo:
         elif command == "help":
             self._console_help()
         else:
-            print(f"Неизвестная команда «{command}». Введите help.", flush=True)
+            print(tr('Неизвестная команда «{0}». Введите help.', command), flush=True)
 
     def _console_next(self):
         if self._busy() or self.running is not None and not self.finished:
-            print("Дождитесь завершения текущего этапа.", flush=True)
+            print(tr("Дождитесь завершения текущего этапа."), flush=True)
             return
         if self.review_index is not None and self.review_index + 1 < len(self.records):
             self._show_result_index(self.review_index + 1)
         elif self.finished:
-            print("Демонстрация завершена. Выберите результат через show N или prev.", flush=True)
+            print(tr("Демонстрация завершена. Выберите результат через show N или prev."), flush=True)
         elif not self.cleaning and not self.stopping:
             if self.pause.isChecked():
                 self.step_mode = True
@@ -322,7 +323,7 @@ class DesktopDemo:
         else:
             self.close_after_cleanup = True
             if not self.cleaning:
-                self.request_stop("Остановка из консоли.")
+                self.request_stop(tr("Остановка из консоли."))
 
     def _set_label(self, message):
         self._set_toolbar_status(message)
@@ -339,7 +340,7 @@ class DesktopDemo:
 
     def _click(self, button, status=None):
         if not button.isEnabled():
-            raise RuntimeError("Недоступна кнопка «" + button.text() + "».")
+            raise RuntimeError(tr("Недоступна кнопка «") + button.text() + "».")
         self._check_connection()
         original = QMessageBox.question
         try:
@@ -361,7 +362,7 @@ class DesktopDemo:
             active != self.source
             or service != self.service
         ):
-            raise RuntimeError("Профиль демонстрации изменился. Автопрогон остановлен.")
+            raise RuntimeError(tr("Профиль демонстрации изменился. Автопрогон остановлен."))
 
     def _tick(self):
         if self.finished:
@@ -372,7 +373,7 @@ class DesktopDemo:
             return
         try:
             if self.running is not None and time.monotonic() - self.started > 630:
-                self.request_stop("Этап превысил лимит ожидания.")
+                self.request_stop(tr("Этап превысил лимит ожидания."))
                 return
             if self._busy():
                 return
@@ -399,7 +400,7 @@ class DesktopDemo:
             self.running.start()
             if self.running.worker and not self._busy():
                 raise RuntimeError(self.dialog_error or self.window.statusBar().currentMessage()
-                                   or "Фоновая операция не запустилась.")
+                                   or tr("Фоновая операция не запустилась."))
         except Exception as exc:
             self.request_stop(str(exc))
 
@@ -430,8 +431,8 @@ class DesktopDemo:
             record["transaction"] = {
                 "tables": [],
                 "sql": [
-                    ("Исходный SELECT", w.verified_rewrite_original_sql or comparison.original_sql),
-                    ("Переписанный SELECT", w.verified_rewrite_sql or w.rewrite_editor.toPlainText()),
+                    (tr("Исходный SELECT"), w.verified_rewrite_original_sql or comparison.original_sql),
+                    (tr("Переписанный SELECT"), w.verified_rewrite_sql or w.rewrite_editor.toPlainText()),
                 ],
                 "compare_sql": True,
                 "protocol": w.recommendation_text.toPlainText(),
@@ -442,7 +443,7 @@ class DesktopDemo:
         QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         if not self.window.grab().save(str(self.output / name)):
             self.results.removeItem(len(self.records))
-            raise OSError(f"Не удалось сохранить экран {name}.")
+            raise OSError(tr('Не удалось сохранить экран {0}.', name))
         self.records.append(record)
         if "transaction" in record and stage.transaction_view != "transaction_archive":
             self.transaction_archive.add_result(len(self.records), record)
@@ -454,10 +455,10 @@ class DesktopDemo:
 
     def _show_result_index(self, index):
         if not 0 <= index < len(self.records):
-            print("Выберите номер уже выполненного этапа из list.", flush=True)
+            print(tr("Выберите номер уже выполненного этапа из list."), flush=True)
             return
         if self._busy() or self.running is not None and not self.finished:
-            print("Дождитесь завершения текущего этапа.", flush=True)
+            print(tr("Дождитесь завершения текущего этапа."), flush=True)
             return
         self._close_review_dialog()
         self.review_index = index
@@ -506,9 +507,9 @@ class DesktopDemo:
     def request_stop(self, reason):
         if self.stopping or self.finished:
             return
-        self.error = reason.replace(self.settings.password, "[скрыто]") if self.settings.password else reason
+        self.error = reason.replace(self.settings.password, tr("[скрыто]")) if self.settings.password else reason
         self.stopping = True
-        self._set_label("Демонстрация остановлена. " + self.error)
+        self._set_label(tr("Демонстрация остановлена. ") + self.error)
         for control in (
             self.setup_control,
             self.window._transaction_control,
@@ -522,7 +523,7 @@ class DesktopDemo:
         self.cleaning = True
         self.pause.setEnabled(False)
         self.next_button.setEnabled(False)
-        self.label.setText("Проверяю удаление баз демонстрации…")
+        self.label.setText(tr("Проверяю удаление баз демонстрации…"))
         worker = self.worker_type(self.scratch.finish)
         worker.signals.succeeded.connect(self._finish)
         worker.signals.failed.connect(lambda message: self._finish((False, tuple(self.scratch.created))))
@@ -532,18 +533,18 @@ class DesktopDemo:
         verified, remaining = result
         self.cleanup = {"verified": verified, "remaining": remaining}
         if not verified and self.error is None:
-            self.error = "Удаление баз демонстрации не подтверждено."
+            self.error = tr("Удаление баз демонстрации не подтверждено.")
         self.finished = True
         if verified:
             self.window._history_connection_settings = None
             self.window._sync_history_decision_controls()
             self.window.history_index_decision_status.setText(
-                "Служебная база демо удалена. Решение можно посмотреть среди результатов этапов."
+                tr("Служебная база демо удалена. Решение можно посмотреть среди результатов этапов.")
             )
         self._write_report()
         self._set_label(
-            ("Завершено с ошибкой. " + self.error) if self.error
-            else f"Готово. Результатов {len(self.records)}. Выберите этап для показа."
+            (tr("Завершено с ошибкой. ") + self.error) if self.error
+            else tr('Готово. Результатов {0}. Выберите этап для показа.', len(self.records))
         )
         if self.args.exit_on_finish or self.close_after_cleanup:
             QTimer.singleShot(0, lambda: self.app.exit(1 if self.error else 0))
@@ -580,7 +581,7 @@ class DesktopDemo:
         source = replace(self.settings, dbname=self.scratch.create(
             "template0", enabled=True, deadline=deadline, control=control,
         ), allowed_schemas=frozenset({"retail"}))
-        control.report("Загружаю синтетические таблицы retail…")
+        control.report(tr("Загружаю синтетические таблицы retail…"))
         with psycopg.connect(**source.connection_kwargs()) as conn, control.monitor(conn):
             conn.execute("SET LOCAL statement_timeout = '60s'")
             conn.execute((resource_root() / "database/unseen/insert_select.sql").read_text(
@@ -594,9 +595,9 @@ class DesktopDemo:
         return source, reference, service
 
     def _configure(self):
-        self.source, self.reference, self.service = self._require(self.prepared, "Стенд не подготовлен.")
+        self.source, self.reference, self.service = self._require(self.prepared, tr("Стенд не подготовлен."))
         w = self.window
-        profile = ConnectionProfile.from_settings("Демонстрационная retail", self.source)
+        profile = ConnectionProfile.from_settings(tr("Демонстрационная retail"), self.source)
         w._connection_profiles = [profile]
         w._active_profile_id = profile.id
         w._load_profile_fields(profile)
@@ -615,8 +616,8 @@ class DesktopDemo:
         w.persist_check.setChecked(True)
         w.rewrite_journal_check.setChecked(True)
         w._workflow_open_settings()
-        return ("Инвентаризация сети из 10 складов. 300 000 поступлений, 50 000 артикулов. "
-                "Созданы источник retail, эталон и отдельная база истории.")
+        return (tr("Инвентаризация сети из 10 складов. 300 000 поступлений, 50 000 артикулов. "
+                "Созданы источник retail, эталон и отдельная база истории."))
 
     def _show(self, page):
         self.window._workflow_open_tab(self.window.tabs.indexOf(page))
@@ -639,9 +640,11 @@ class DesktopDemo:
 
     def _transaction_text(self, filename):
         w = self.window
-        w.transaction_editor.setPlainText(
-            (resource_root() / "examples/transactions" / filename).read_text(encoding="utf-8-sig")
-        )
+        sql = (resource_root() / "examples/transactions" / filename).read_text(encoding="utf-8-sig")
+        if filename == STOCK_TRANSACTION:
+            # Only translate standalone comments in this bundled example.
+            sql = "\n".join(tr(line) if line.startswith("-- ") else line for line in sql.split("\n"))
+        w.transaction_editor.setPlainText(sql)
 
     def _start_plans(self):
         w = self.window
@@ -657,11 +660,11 @@ class DesktopDemo:
             and entry.action.key_columns == ("sku",) and not entry.action.include_columns
         ), None)
         if row is None:
-            raise RuntimeError("Для примера транзакции не найден индекс по артикулу sku.")
+            raise RuntimeError(tr("Для примера транзакции не найден индекс по артикулу sku."))
         w.transaction_index_table.item(row, 0).setCheckState(Qt.CheckState.Checked)
         w.transaction_index_table.selectRow(row)
         self._transaction(w.transaction_index_table)
-        return f"Кандидатов {len(report.candidates)}. Выбран индекс retail.incoming(sku) для поиска остатков по артикулу."
+        return tr('Кандидатов {0}. Выбран индекс retail.incoming(sku) для поиска остатков по артикулу.', len(report.candidates))
 
     def _start_replay(self):
         w = self.window
@@ -677,7 +680,7 @@ class DesktopDemo:
         if row is None:
             raise RuntimeError(w.transaction_select_rewrite_status.text())
         w.transaction_select_rewrite_choice.setCurrentIndex(row)
-        return "Вариант всей транзакции подготовлен. В редакторах видны различия SQL."
+        return tr("Вариант всей транзакции подготовлен. В редакторах видны различия SQL.")
 
     def _start_rewrite_replay(self):
         w = self.window
@@ -745,15 +748,14 @@ class DesktopDemo:
         self._require(w.last_query_run_id, w.statusBar().currentMessage())
         ms = self._require(w.last_prediction_ms, w.statusBar().currentMessage())
         w.analysis_scroll.ensureWidgetVisible(w.predicted_value)
-        return f"ML-прогноз {ms:.2f} мс. Запись анализа №{w.last_query_run_id} появилась в истории."
+        return tr('ML-прогноз {0:.2f} мс. Запись анализа №{1} появилась в истории.', ms, w.last_query_run_id)
 
     def _indexes(self):
         w = self.window
         result = self._require(w.last_sequential_plan, w.recommendation_text.toPlainText())
         area = w.analysis_scroll.verticalScrollBar()
         area.setValue(area.maximum())
-        return (f"Исходное время {result.baseline_time_ms:.2f} мс. "
-                f"Проверок {len(result.candidate_checks)}, принятых шагов {len(result.steps)}.")
+        return (tr('Исходное время {0:.2f} мс. Проверок {1}, принятых шагов {2}.', result.baseline_time_ms, len(result.candidate_checks), len(result.steps)))
 
     def _rewrite(self):
         w = self.window
@@ -761,16 +763,16 @@ class DesktopDemo:
         equivalent = sum(item.equivalent is True for item in plan.evaluations)
         if not equivalent:
             raise RuntimeError(w.recommendation_text.toPlainText())
-        name = ("Сводка по складам без сортировки внутри подзапроса"
-                if "regional_stock" not in plan.original_sql else "Сверка складов с NOT MATERIALIZED и индексом")
+        name = (tr("Сводка по складам без сортировки внутри подзапроса")
+                if "regional_stock" not in plan.original_sql else tr("Сверка складов с NOT MATERIALIZED и индексом"))
         if plan.recommended:
             item = plan.recommended
             self.query_outcomes.append(
-                f"{name}   ·   {item.baseline_time_ms:.2f} → {item.rewritten_time_ms:.2f} мс. Строки совпали.")
+                tr('{0}   ·   {1:.2f} → {2:.2f} мс. Строки совпали.', name, item.baseline_time_ms, item.rewritten_time_ms))
         else:
-            self.query_outcomes.append(f"{name}   ·   Ускорение не подтверждено.")
+            self.query_outcomes.append(tr('{0}   ·   Ускорение не подтверждено.', name))
         w.analysis_scroll.ensureWidgetVisible(w.variant_status)
-        return f"Вариантов с совпадающими результатами {equivalent}. " + w.variant_status.text()
+        return tr('Вариантов с совпадающими результатами {0}. ', equivalent) + w.variant_status.text()
 
     def _select_verified_index_history(self):
         w = self.window
@@ -779,7 +781,7 @@ class DesktopDemo:
             if record.sequential_analysis_id == plan.sequential_analysis_id and record.verified_index_step:
                 w.history_table.selectRow(row)
                 return record
-        raise RuntimeError("В истории демо не найден проверенный индекс.")
+        raise RuntimeError(tr("В истории демо не найден проверенный индекс."))
 
     def _accept_demo_index(self):
         record = self._select_verified_index_history()
@@ -790,7 +792,7 @@ class DesktopDemo:
         record = self._select_verified_index_history()
         if record.index_recommendation_status != "accepted":
             raise RuntimeError(self.window.history_index_decision_status.text())
-        return "Проверенный кандидат принят в истории. Следующий этап создаст индекс в демонстрационной БД."
+        return tr("Проверенный кандидат принят в истории. Следующий этап создаст индекс в демонстрационной БД.")
 
     def _apply_demo_index(self):
         w = self.window
@@ -801,8 +803,7 @@ class DesktopDemo:
         w = self.window
         deployment = self._require(w.managed_index_deployment, w.index_management_status.text())
         self.query_outcomes.append(
-            f"Поиск пяти артикулов с индексом   ·   {deployment.baseline_time_ms:.2f} → "
-            f"{deployment.indexed_time_ms:.2f} мс. Контроль после создания индекса.")
+            tr('Поиск пяти артикулов с индексом   ·   {0:.2f} → {1:.2f} мс. Контроль после создания индекса.', deployment.baseline_time_ms, deployment.indexed_time_ms))
         w.analysis_scroll.ensureWidgetVisible(w.index_management_status)
         return w.index_management_status.text()
 
@@ -813,8 +814,7 @@ class DesktopDemo:
         if not w.rollback_rewrite_button.isEnabled() or w.rewrite_measurement_operation is not None:
             raise RuntimeError(w.rewrite_management_status.text())
         w.analysis_scroll.ensureWidgetVisible(w.rewrite_management_status)
-        return (f"С активным индексом переписывание изменило медиану с {w.verified_rewrite_baseline_ms:.2f} "
-                f"до {w.verified_rewrite_candidate_ms:.2f} мс. {w.rewrite_management_status.text()}")
+        return (tr('С активным индексом переписывание изменило медиану с {0:.2f} до {1:.2f} мс. {2}', w.verified_rewrite_baseline_ms, w.verified_rewrite_candidate_ms, w.rewrite_management_status.text()))
 
     def _plans(self):
         w = self.window
@@ -843,15 +843,13 @@ class DesktopDemo:
         after = {s.table: s.rows for s in sample.final_state}
         added = after["retail.inventory"] - before["retail.inventory"]
         self.stock_result = (
-            f"Из 100 позиций скорректировано {counts[1]}. Повторная правка {counts[3]} строк отменена "
-            f"через SAVEPOINT. В остатках добавлено {added} строк, обновлено {counts[6] - added}.")
+            tr('Из 100 позиций скорректировано {0}. Повторная правка {1} строк отменена через SAVEPOINT. В остатках добавлено {2} строк, обновлено {3}.', counts[1], counts[3], added, counts[6] - added))
         self.decision = summary
         if report.best_variant is None:
             return summary
         winner = next(variant for variant in report.variants if variant.kind == report.best_variant)
         metric = winner.measurement.recommendation.summary[0]
-        self.decision = (f"{summary} По парным замерам {metric.baseline_ms:.2f} → {metric.indexed_ms:.2f} мс "
-                         f"({metric.gain_ratio:.1%} экономии времени).")
+        self.decision = (tr('{0} По парным замерам {1:.2f} → {2:.2f} мс ({3:.1%} экономии времени).', summary, metric.baseline_ms, metric.indexed_ms, metric.gain_ratio))
         return self.decision
 
     def _resources(self):
@@ -863,28 +861,27 @@ class DesktopDemo:
             blocks = sample.profile.counters["temp_written_blocks"]
             return "—" if blocks is None else f"{blocks * sample.profile.block_size / 1024**2:.2f}"
         self.resource_result = (
-            f"Запись во временные файлы по планам   ·   {traffic(before)} → {traffic(after)} МиБ. "
-            f"Одинаковый work_mem {report.work_mem_kb} КиБ.")
+            tr('Запись во временные файлы по планам   ·   {0} → {1} МиБ. Одинаковый work_mem {2} КиБ.', traffic(before), traffic(after), report.work_mem_kb))
         a, b = before.control.backend_resources, after.control.backend_resources
         if a and b:
-            self.resource_result += f" CPU процесса PostgreSQL {a.cpu_ms:.1f} → {b.cpu_ms:.1f} мс."
+            self.resource_result += tr(' CPU процесса PostgreSQL {0:.1f} → {1:.1f} мс.', a.cpu_ms, b.cpu_ms)
         return f"{summary} {self.resource_result}"
 
     def _load(self):
         w = self.window
         report = w.transaction_load_report
         summary = self._completed(report, w.load_status)
-        self.load_result = (f"{report.options.clients} клиентов по {report.options.repetitions} транзакций   ·   "
+        self.load_result = (tr('{0} клиентов по {1} транзакций   ·   ', report.options.clients, report.options.repetitions)
                             + "   ·   ".join(f"{p.isolation}  {p.committed}/{len(p.attempts)} COMMIT"
                                              for p in report.phases))
         return f"{summary} {self.load_result}"
 
     def _summary(self):
         self.overview = dict(self.overview, sections=[
-            ("Инвентаризация   ·   300 000 поступлений на 10 складах", [self.stock_result]),
-            ("Отдельные запросы", self.query_outcomes),
-            ("Ресурсы исходной транзакции и варианта с обоими изменениями", [self.resource_result]),
-            ("Конкурентное обновление одной позиции", [self.lock_result, self.load_result]),
+            (tr("Инвентаризация   ·   300 000 поступлений на 10 складах"), [self.stock_result]),
+            (tr("Отдельные запросы"), self.query_outcomes),
+            (tr("Ресурсы исходной транзакции и варианта с обоими изменениями"), [self.resource_result]),
+            (tr("Конкурентное обновление одной позиции"), [self.lock_result, self.load_result]),
         ])
         return self.decision
 
@@ -892,19 +889,18 @@ class DesktopDemo:
         w = self.window
         text = self._completed(w.transaction_concurrency_report, w.concurrency_status)
         if not w.transaction_concurrency_report.locks:
-            raise RuntimeError("Блокировка между сессиями не наблюдалась.")
+            raise RuntimeError(tr("Блокировка между сессиями не наблюдалась."))
         w.concurrency_view.setCurrentIndex(w.concurrency_view.findData("result"))
         w.concurrency_results.setCurrentWidget(w.concurrency_locks)
         lock = w.transaction_concurrency_report.locks[0]
-        self.lock_result = (f"Сессия {lock.session} ожидала освобождения блокировки {lock.event}. "
-                            f"Блокирующая сессия — {', '.join(lock.blockers)}.")
+        self.lock_result = (tr('Сессия {0} ожидала освобождения блокировки {1}. Блокирующая сессия — {2}.', lock.session, lock.event, ', '.join(lock.blockers)))
         return f"{text} {self.lock_result}"
 
     def _history(self):
         w = self.window
         if not w.history_records:
             raise RuntimeError(w.statusBar().currentMessage())
-        return f"В отдельной служебной БД сохранено записей: {len(w.history_records)}."
+        return tr('В отдельной служебной БД сохранено записей: {0}.', len(w.history_records))
 
     def _start_training(self):
         w = self.window
@@ -924,7 +920,7 @@ class DesktopDemo:
         if w.xgb_progress.value() != 100 or not (directory / "metrics.json").is_file():
             raise RuntimeError(w.training_log.toPlainText())
         w.training_page.ensureWidgetVisible(w.training_log)
-        return "Кандидат XGBoost обучен. Метрики сохранены отдельно от основной модели."
+        return tr("Кандидат XGBoost обучен. Метрики сохранены отдельно от основной модели.")
 
     def _stages(self):
         w = self.window
@@ -935,23 +931,23 @@ class DesktopDemo:
 
         def verified_history():
             self._select_verified_index_history()
-            return "Проверенный индекс открыт в истории. Здесь можно принять или отклонить кандидат."
+            return tr("Проверенный индекс открыт в истории. Здесь можно принять или отклонить кандидат.")
 
         def rolled_back_index():
             if w.managed_index_deployment is not None:
                 raise RuntimeError(w.index_management_status.text())
             return w.index_management_status.text()
 
-        yield Stage("Подключения и стенд", self._start_setup, self._configure)
-        yield Stage("Быстрый ML-прогноз", lambda: self._analysis(QUERY, w.analyze_button), self._prediction)
-        yield Stage("Глубокий анализ индексов", lambda: self._analysis(QUERY, w.deep_analyze_button), self._indexes)
-        yield Stage("Проверенный индекс в истории", history, verified_history)
-        yield Stage("Принять индексный кандидат", self._accept_demo_index, self._accepted_demo_index, worker=False)
-        yield Stage("Создать индекс в демо-БД", self._apply_demo_index, self._applied_demo_index)
-        yield Stage("Проверить переписывание SELECT с индексом", lambda: self._analysis(REWRITE_QUERY, w.rewrite_analyze_button), self._rewrite)
-        yield Stage("Применить новый SQL и измерить", lambda: self._click(w.apply_rewrite_button),
+        yield Stage(tr("Подключения и стенд"), self._start_setup, self._configure)
+        yield Stage(tr("Быстрый ML-прогноз"), lambda: self._analysis(QUERY, w.analyze_button), self._prediction)
+        yield Stage(tr("Глубокий анализ индексов"), lambda: self._analysis(QUERY, w.deep_analyze_button), self._indexes)
+        yield Stage(tr("Проверенный индекс в истории"), history, verified_history)
+        yield Stage(tr("Принять индексный кандидат"), self._accept_demo_index, self._accepted_demo_index, worker=False)
+        yield Stage(tr("Создать индекс в демо-БД"), self._apply_demo_index, self._applied_demo_index)
+        yield Stage(tr("Проверить переписывание SELECT с индексом"), lambda: self._analysis(REWRITE_QUERY, w.rewrite_analyze_button), self._rewrite)
+        yield Stage(tr("Применить новый SQL и измерить"), lambda: self._click(w.apply_rewrite_button),
                     self._applied_demo_rewrite, query_comparison=True)
-        yield Stage("Откатить демонстрационный индекс", lambda: self._click(w.rollback_indexes_button), rolled_back_index)
+        yield Stage(tr("Откатить демонстрационный индекс"), lambda: self._click(w.rollback_indexes_button), rolled_back_index)
 
         def inspect():
             self._transaction(w.transaction_table)
@@ -966,31 +962,31 @@ class DesktopDemo:
             self._transaction(w.transaction_select_rewrite_page)
             self._click(w.transaction_select_rewrite_generate)
 
-        yield Stage("Инвентаризация партии из 100 позиций", inspect, inspection, transaction_view="transaction_table")
-        yield Stage("Оценочные планы", self._start_plans, self._plans, transaction_view="transaction_table")
-        yield Stage("Общие индексные кандидаты", lambda: self._click(w.transaction_index_button), self._index_candidate,
+        yield Stage(tr("Инвентаризация партии из 100 позиций"), inspect, inspection, transaction_view="transaction_table")
+        yield Stage(tr("Оценочные планы"), self._start_plans, self._plans, transaction_view="transaction_table")
+        yield Stage(tr("Общие индексные кандидаты"), lambda: self._click(w.transaction_index_button), self._index_candidate,
                     transaction_view="transaction_index_table")
-        yield Stage("Проба индекса без изменения SQL", self._start_replay,
+        yield Stage(tr("Проба индекса без изменения SQL"), self._start_replay,
                     lambda: self._completed(w.transaction_replay_report, w.transaction_replay_status),
                     transaction_view="transaction_replay_page")
-        yield Stage("Подготовка варианта транзакции", prepare_transaction_rewrite, self._choose_transaction_rewrite,
+        yield Stage(tr("Подготовка варианта транзакции"), prepare_transaction_rewrite, self._choose_transaction_rewrite,
                     transaction_view="transaction_select_rewrite_page")
-        yield Stage("Проба нового SQL без индекса", self._start_rewrite_replay, self._rewrite_replay,
+        yield Stage(tr("Проба нового SQL без индекса"), self._start_rewrite_replay, self._rewrite_replay,
                     transaction_view="transaction_select_rewrite_page")
-        yield Stage("Индекс и SQL вместе · 2 серии по 5 повторов", self._start_optimization, self._optimization,
+        yield Stage(tr("Индекс и SQL вместе · 2 серии по 5 повторов"), self._start_optimization, self._optimization,
                     transaction_view="transaction_optimization_page")
-        yield Stage("Ресурсы до и после двух изменений", self._start_resources,
+        yield Stage(tr("Ресурсы до и после двух изменений"), self._start_resources,
                     self._resources,
                     transaction_view="transaction_resource_page")
-        yield Stage("Две сессии и блокировки", self._start_concurrency, self._concurrency,
+        yield Stage(tr("Две сессии и блокировки"), self._start_concurrency, self._concurrency,
                     transaction_view="transaction_concurrency_page")
-        yield Stage("Нагрузка и уровни изоляции", self._start_load,
+        yield Stage(tr("Нагрузка и уровни изоляции"), self._start_load,
                     self._load,
                     transaction_view="transaction_load_page")
-        yield Stage("Сводка по складам без лишней сортировки",
+        yield Stage(tr("Сводка по складам без лишней сортировки"),
                     lambda: self._analysis(WAREHOUSE_REPORT, w.rewrite_analyze_button), self._rewrite,
                     query_comparison=True)
-        yield Stage("История", history, self._history)
+        yield Stage(tr("История"), history, self._history)
 
         def experiments():
             w.advanced_mode_check.setChecked(True)
@@ -1002,46 +998,53 @@ class DesktopDemo:
 
         def experiment_summary():
             report = self._require(w.experiment_report, w.statusBar().currentMessage())
-            return f"Базовая XGBoost на комплектном датасете, точек факт/прогноз: {len(report.prediction_points)}."
+            return tr('Базовая XGBoost на комплектном датасете, точек факт/прогноз: {0}.', len(report.prediction_points))
 
-        yield Stage("Эксперименты с базовой XGBoost", experiments, experiment_summary)
+        yield Stage(tr("Эксперименты с базовой XGBoost"), experiments, experiment_summary)
         if self.args.train:
-            yield Stage("Обучение кандидата XGBoost", self._start_training, self._training)
+            yield Stage(tr("Обучение кандидата XGBoost"), self._start_training, self._training)
         else:
-            yield Stage("Обучение моделей", self._show_training,
-                        lambda: "Показаны параметры обучения XGBoost и DQN.", worker=False)
-        yield Stage("Итоги демонстрации", lambda: None, self._summary, worker=False,
+            yield Stage(tr("Обучение моделей"), self._show_training,
+                        lambda: tr("Показаны параметры обучения XGBoost и DQN."), worker=False)
+        yield Stage(tr("Итоги демонстрации"), lambda: None, self._summary, worker=False,
                     transaction_view="transaction_archive")
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Сквозная демонстрация приложения на локальном PostgreSQL.")
-    parser.add_argument("--interval", type=float, help="Пауза в секундах. Прогон — 2,5, просмотр — 7.")
-    parser.add_argument("--step", action="store_true", help="Останавливаться после каждого этапа.")
-    parser.add_argument("--train", action="store_true", help="Обучить отдельного кандидата XGBoost в конце.")
-    parser.add_argument("--output", type=Path, help="Новый каталог для экранов и отчёта.")
-    parser.add_argument("--exit-on-finish", action="store_true", help="Закрыть окно после отчёта.")
+    language_parser = argparse.ArgumentParser(add_help=False)
+    language_parser.add_argument("--language", choices=tuple(LANGUAGES), default="ru",
+                                help="Interface language / Язык интерфейса")
+    set_language(language_parser.parse_known_args(argv)[0].language)
+    parser = argparse.ArgumentParser(
+        parents=[language_parser],
+        description=tr("Сквозная демонстрация приложения на локальном PostgreSQL."),
+    )
+    parser.add_argument("--interval", type=float, help=tr("Пауза в секундах. Прогон — 2,5, просмотр — 7."))
+    parser.add_argument("--step", action="store_true", help=tr("Останавливаться после каждого этапа."))
+    parser.add_argument("--train", action="store_true", help=tr("Обучить отдельного кандидата XGBoost в конце."))
+    parser.add_argument("--output", type=Path, help=tr("Новый каталог для экранов и отчёта."))
+    parser.add_argument("--exit-on-finish", action="store_true", help=tr("Закрыть окно после отчёта."))
     server = parser.add_mutually_exclusive_group()
-    server.add_argument("--isolated", action="store_true", help="Временный PostgreSQL (по умолчанию).")
+    server.add_argument("--isolated", action="store_true", help=tr("Временный PostgreSQL (по умолчанию)."))
     server.add_argument("--existing-server", action="store_true",
-                        help="Использовать настроенный локальный тестовый сервер с правом CREATEDB.")
-    parser.add_argument("--review", nargs="?", const="", metavar="КАТАЛОГ",
-                        help="Открыть указанный или последний завершённый прогон без подключения к БД.")
-    parser.add_argument("--play", action="store_true", help="Автоматически листать сохранённый прогон.")
+                        help=tr("Использовать настроенный локальный тестовый сервер с правом CREATEDB."))
+    parser.add_argument("--review", nargs="?", const="", metavar=tr("КАТАЛОГ"),
+                        help=tr("Открыть указанный или последний завершённый прогон без подключения к БД."))
+    parser.add_argument("--play", action="store_true", help=tr("Автоматически листать сохранённый прогон."))
     args = parser.parse_args(argv)
     if args.play and args.review is None:
-        parser.error("--play работает только с --review.")
+        parser.error(tr("--play работает только с --review."))
     if args.interval is None:
         args.interval = 7 if args.review is not None else 2.5
     if not 0 <= args.interval <= 60:
-        parser.error("Интервал должен быть от 0 до 60 секунд.")
+        parser.error(tr("Интервал должен быть от 0 до 60 секунд."))
     if args.step and args.exit_on_finish:
-        parser.error("--step и --exit-on-finish нельзя совмещать.")
+        parser.error(tr("--step и --exit-on-finish нельзя совмещать."))
     if not args.exit_on_finish and os.environ.get("QT_QPA_PLATFORM", "").lower() in {"offscreen", "minimal"}:
         os.environ.pop("QT_QPA_PLATFORM")
     if args.review is not None:
         if args.step or args.train or args.output or args.exit_on_finish or args.existing_server or args.isolated:
-            parser.error("В режиме просмотра доступны только сохранённые результаты.")
+            parser.error(tr("В режиме просмотра доступны только сохранённые результаты."))
         from .desktop_demo_results import open_report, review_window
 
         try:
@@ -1059,7 +1062,7 @@ def main(argv=None):
             return _run(args, parser, settings)
     settings = DatabaseSettings.from_env()
     if settings.host.lower() not in {"localhost", "127.0.0.1", "::1"}:
-        parser.error("Для демонстрации нужен локальный тестовый PostgreSQL.")
+        parser.error(tr("Для демонстрации нужен локальный тестовый PostgreSQL."))
     return _run(args, parser, settings)
 
 
@@ -1086,8 +1089,8 @@ def _run(args, parser, settings):
         app.setFont(QFont("Segoe UI", 10))
     app.setApplicationName("Predictive Query Optimization")
     app.setOrganizationName("PQO")
-    window = MainWindow()
-    window.setWindowTitle("Predictive Query Optimization — демонстрация")
+    window = MainWindow(language=args.language, demo=True)
+    window.setWindowTitle(tr("Predictive Query Optimization — демонстрация"))
     demo = DesktopDemo(app, window, Worker, settings, output, args)
     original_warning, original_critical = QMessageBox.warning, QMessageBox.critical
     original_sigint = signal.signal(signal.SIGINT, lambda *_: demo.request_close())
@@ -1113,7 +1116,7 @@ def _run(args, parser, settings):
         if not demo.finished:
             verified, remaining = demo.scratch.finish()
             demo.cleanup = {"verified": verified, "remaining": remaining}
-            demo.error = "Окно закрыто до завершения демонстрации."
+            demo.error = tr("Окно закрыто до завершения демонстрации.")
             demo.finished = True
             demo._write_report()
     return 1 if demo.error else 0

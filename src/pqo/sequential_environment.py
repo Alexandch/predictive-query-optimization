@@ -8,6 +8,7 @@ import hashlib
 from statistics import median
 from time import perf_counter
 
+from .i18n import tr
 from .config import DatabaseSettings
 from .analysis_control import AnalysisControl
 from .explain import _assert_read_only_query
@@ -134,9 +135,9 @@ class SequentialIndexEnvironment:
         baseline_timed_out = False
         try:
             for _ in range(self.warmup_runs):
-                self.control.report("Прогрев исходного запроса…")
+                self.control.report(tr("Прогрев исходного запроса…"))
                 self._measure(connection, query, repetitions=1)
-            self.control.report("Измерение исходного запроса…")
+            self.control.report(tr("Измерение исходного запроса…"))
             times, _ = self._measure(connection, query)
             baseline = median(times)
         except Exception as exc:
@@ -174,7 +175,7 @@ class SequentialIndexEnvironment:
         )
 
     def _configure_experiment_transaction(self, connection) -> None:
-        self.control.report("Ожидание доступа к эксперименту…")
+        self.control.report(tr("Ожидание доступа к эксперименту…"))
         connection.execute(
             "SELECT set_config('statement_timeout', %s, true)",
             (f"{self.statement_timeout_ms}ms",),
@@ -197,7 +198,7 @@ class SequentialIndexEnvironment:
         last_plan = None
         count = self.repetitions if repetitions is None else repetitions
         for number in range(count):
-            self.control.report(f"Выполнение запроса: замер {number + 1}/{count}…")
+            self.control.report(tr('Выполнение запроса: замер {0}/{1}…', number + 1, count))
             row = connection.execute(
                 f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {query}"
             ).fetchone()
@@ -310,8 +311,7 @@ class SequentialIndexEpisode:
             )
         started = perf_counter()
         self.environment.control.report(
-            f"Создание пробного индекса {previous.step + 1}/{previous.max_steps}: "
-            f"{action.schema_name}.{action.table_name}…"
+            tr('Создание пробного индекса {0}/{1}: {2}.{3}…', previous.step + 1, previous.max_steps, action.schema_name, action.table_name)
         )
         self.connection.execute(statement)
         creation_time_ms = (perf_counter() - started) * 1000.0
@@ -351,7 +351,7 @@ class SequentialIndexEpisode:
                 terminal_reason="budget_exceeded",
             )
 
-        self.environment.control.report("Измерение запроса с пробным индексом…")
+        self.environment.control.report(tr("Измерение запроса с пробным индексом…"))
         candidate_times, plan = self.environment._measure(self.connection, self.query)
         self.connection.execute(
             sql.SQL("RELEASE SAVEPOINT {}").format(sql.Identifier(savepoint))

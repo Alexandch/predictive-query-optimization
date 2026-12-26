@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QToolButton,
 )
+from .i18n import tr
 from .config import DatabaseSettings
 from .connections import (
     ConnectionProfile,
@@ -34,13 +35,13 @@ from .connections import (
 def ssl_choice():
     widget = QComboBox()
     for label, value in (
-        ("По умолчанию (libpq)", None),
-        ("Без SSL", "disable"),
-        ("Предпочитать SSL", "prefer"),
-        ("Разрешить SSL", "allow"),
-        ("SSL обязателен", "require"),
-        ("Проверять CA", "verify-ca"),
-        ("Проверять CA и имя сервера", "verify-full"),
+        (tr("По умолчанию (libpq)"), None),
+        (tr("Без SSL"), "disable"),
+        (tr("Предпочитать SSL"), "prefer"),
+        (tr("Разрешить SSL"), "allow"),
+        (tr("SSL обязателен"), "require"),
+        (tr("Проверять CA"), "verify-ca"),
+        (tr("Проверять CA и имя сервера"), "verify-full"),
     ):
         widget.addItem(label, value)
     return widget
@@ -49,11 +50,11 @@ def ssl_choice():
 class DesktopConnectionsMixin:
     def _build_profile_header(self, layout):
         row = QHBoxLayout()
-        row.addWidget(QLabel("Исследуемая БД — профиль:"))
+        row.addWidget(QLabel(tr("Исследуемая БД — профиль:")))
         self.connection_profile_combo = QComboBox()
         row.addWidget(self.connection_profile_combo, 1)
-        self.profile_new_button = QPushButton("Добавить подключение")
-        self.profile_delete_button = QPushButton("Удалить профиль")
+        self.profile_new_button = QPushButton(tr("Добавить подключение"))
+        self.profile_delete_button = QPushButton(tr("Удалить профиль"))
         self.profile_new_button.clicked.connect(self._new_connection_profile)
         self.profile_delete_button.clicked.connect(self._delete_connection_profile)
         row.addWidget(self.profile_new_button)
@@ -62,11 +63,11 @@ class DesktopConnectionsMixin:
 
     def _build_schema_picker(self, layout):
         row = QHBoxLayout()
-        self.schema_load_button = QPushButton("Подключиться и загрузить схемы")
+        self.schema_load_button = QPushButton(tr("Подключиться и загрузить схемы"))
         self.schema_load_button.setObjectName("primaryButton")
         self.schema_load_button.clicked.connect(self._load_source_schemas)
-        self.schema_all_button = QPushButton("Выбрать все")
-        self.schema_none_button = QPushButton("Снять выбор")
+        self.schema_all_button = QPushButton(tr("Выбрать все"))
+        self.schema_none_button = QPushButton(tr("Снять выбор"))
         self.schema_all_button.clicked.connect(lambda: self._set_all_schemas(True))
         self.schema_none_button.clicked.connect(lambda: self._set_all_schemas(False))
         for w in (
@@ -83,7 +84,7 @@ class DesktopConnectionsMixin:
         self.source_schema_list.hide()
         layout.addWidget(self.source_schema_list)
         self.source_connection_status = QLabel(
-            "Схемы можно ввести через запятую или загрузить с сервера. Ничего не создаётся."
+            tr("Схемы можно ввести через запятую или загрузить с сервера. Ничего не создаётся.")
         )
         self.source_connection_status.setWordWrap(True)
         layout.addWidget(self.source_connection_status)
@@ -100,21 +101,21 @@ class DesktopConnectionsMixin:
             max(0, self.source_ssl_combo.findData(source_defaults.sslmode))
         )
         self.source_ssl_combo.setToolTip(
-            "Для удалённой БД рекомендуется verify-full с доверенным корневым сертификатом."
+            tr("Для удалённой БД рекомендуется verify-full с доверенным корневым сертификатом.")
         )
         self.source_cert_edit = QLineEdit(source_defaults.sslrootcert or "")
         self.source_cert_edit.setPlaceholderText(
-            "Путь к корневому сертификату CA (необязательно)"
+            tr("Путь к корневому сертификату CA (необязательно)")
         )
         ssl_row = QHBoxLayout()
-        ssl_row.addWidget(QLabel("SSL исследуемой БД:"))
+        ssl_row.addWidget(QLabel(tr("SSL исследуемой БД:")))
         ssl_row.addWidget(self.source_ssl_combo)
         ssl_row.addWidget(self.source_cert_edit, 1)
         layout.addLayout(ssl_row)
         self._build_schema_picker(layout)
         layout.addLayout(source_actions)
         service = QGroupBox(
-            "Служебная БД — история всех подключений (отдельно от исследуемой)"
+            tr("Служебная БД — история всех подключений (отдельно от исследуемой)")
         )
         form = QFormLayout(service)
         defaults = replace(
@@ -127,7 +128,7 @@ class DesktopConnectionsMixin:
             profile = (
                 decode_profiles(raw)[0]
                 if raw
-                else ConnectionProfile.from_settings("Служебная БД", defaults)
+                else ConnectionProfile.from_settings(tr("Служебная БД"), defaults)
             )
             self._service_profile_id = profile.id
             configured = profile.settings()
@@ -151,19 +152,19 @@ class DesktopConnectionsMixin:
         )
         self.service_cert_edit = QLineEdit(configured.sslrootcert or "")
         for label, widget in (
-            ("Хост", self.service_host_edit),
-            ("Порт", self.service_port_spin),
-            ("Служебная база", self.service_database_edit),
-            ("Пользователь", self.service_user_edit),
-            ("Пароль (только этот сеанс)", self.service_password_edit),
+            (tr("Хост"), self.service_host_edit),
+            (tr("Порт"), self.service_port_spin),
+            (tr("Служебная база"), self.service_database_edit),
+            (tr("Пользователь"), self.service_user_edit),
+            (tr("Пароль (только этот сеанс)"), self.service_password_edit),
             ("SSL", self.service_ssl_combo),
-            ("Корневой сертификат CA", self.service_cert_edit),
+            (tr("Корневой сертификат CA"), self.service_cert_edit),
         ):
             form.addRow(label, widget)
         buttons = QHBoxLayout()
-        self.service_test_button = QPushButton("Проверить служебную БД")
-        self.service_create_button = QPushButton("Создать служебную БД")
-        self.service_prepare_button = QPushButton("Подготовить служебную схему")
+        self.service_test_button = QPushButton(tr("Проверить служебную БД"))
+        self.service_create_button = QPushButton(tr("Создать служебную БД"))
+        self.service_prepare_button = QPushButton(tr("Подготовить служебную схему"))
         self.service_test_button.clicked.connect(self._test_service_connection)
         self.service_create_button.clicked.connect(self._create_service_connection)
         self.service_prepare_button.clicked.connect(self._prepare_service_connection)
@@ -172,16 +173,16 @@ class DesktopConnectionsMixin:
         buttons.addWidget(self.service_prepare_button)
         form.addRow(buttons)
         self.service_status = QLabel(
-            "Служебная БД хранит историю. Внешняя БД не требует установки pqo. Пароли не сохраняются."
+            tr("Служебная БД хранит историю. Внешняя БД не требует установки pqo. Пароли не сохраняются.")
         )
         self.service_status.setWordWrap(True)
         form.addRow(self.service_status)
         if self._service_load_error:
             self.service_status.setText(
-                "Сохранённое служебное подключение повреждено. Показаны параметры по умолчанию; проверьте их перед сохранением."
+                tr("Сохранённое служебное подключение повреждено. Показаны параметры по умолчанию; проверьте их перед сохранением.")
             )
         service_toggle=QToolButton()
-        service_toggle.setText('История: отдельная служебная БД')
+        service_toggle.setText(tr('История: отдельная служебная БД'))
         service_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         service_toggle.setCheckable(True);service_toggle.setArrowType(Qt.ArrowType.RightArrow)
         service.setVisible(False)
@@ -192,7 +193,7 @@ class DesktopConnectionsMixin:
             legacy = self._database_settings()
         except (ValueError, TypeError):
             legacy = DatabaseSettings.from_env()
-        initial = ConnectionProfile.from_settings("Текущее подключение", legacy)
+        initial = ConnectionProfile.from_settings(tr("Текущее подключение"), legacy)
         raw = self.preferences.value(PROFILE_KEY)
         try:
             self._connection_profiles = decode_profiles(raw) if raw else [initial]
@@ -200,13 +201,13 @@ class DesktopConnectionsMixin:
             self._connection_profiles = [initial]
             self._profiles_load_error = str(exc)
             self.source_connection_status.setText(
-                "Сохранённые профили повреждены. Используется прежнее подключение; запись профилей пока не изменена."
+                tr("Сохранённые профили повреждены. Используется прежнее подключение; запись профилей пока не изменена.")
             )
         # Offer the configured local demonstration DB, not a guessed remote DB.
         default_source = DatabaseSettings.from_env()
         if not raw and endpoint(default_source) != endpoint(legacy):
             self._connection_profiles.append(
-                ConnectionProfile.from_settings("Учебная БД", default_source)
+                ConnectionProfile.from_settings(tr("Учебная БД"), default_source)
             )
         active = str(
             self.preferences.value(
@@ -271,7 +272,7 @@ class DesktopConnectionsMixin:
                 combo.addItem(f"{profile.name} — {profile.database}", profile.id)
                 combo.setItemData(
                     combo.count() - 1,
-                    f"{profile.host}:{profile.port}/{profile.database}\nСхемы: {', '.join(profile.schemas)}",
+                    tr('{0}:{1}/{2}\nСхемы: {3}', profile.host, profile.port, profile.database, ', '.join(profile.schemas)),
                     Qt.ItemDataRole.ToolTipRole,
                 )
             combo.setCurrentIndex(max(0, combo.findData(self._active_profile_id)))
@@ -326,8 +327,8 @@ class DesktopConnectionsMixin:
         except ValueError:
             QMessageBox.warning(
                 self,
-                "Профиль не переключён",
-                "Исправьте текущие параметры и выберите хотя бы одну схему перед переключением.",
+                tr("Профиль не переключён"),
+                tr("Исправьте текущие параметры и выберите хотя бы одну схему перед переключением."),
             )
             self._fill_profile_combos()
             return
@@ -337,13 +338,13 @@ class DesktopConnectionsMixin:
         )
         self._fill_profile_combos()
         self.statusBar().showMessage(
-            "Исследуемая БД изменена. Служебное подключение и модели сохранены."
+            tr("Исследуемая БД изменена. Служебное подключение и модели сохранены.")
         )
 
     def _new_connection_profile(self):
         if not self._user_action_ready(database=False):
             return
-        name, ok = QInputDialog.getText(self, "Новое подключение", "Название профиля:")
+        name, ok = QInputDialog.getText(self, tr("Новое подключение"), tr("Название профиля:"))
         if not ok or not name.strip():
             return
         try:
@@ -351,8 +352,8 @@ class DesktopConnectionsMixin:
         except ValueError:
             QMessageBox.warning(
                 self,
-                "Параметры текущего профиля",
-                "Исправьте поля текущего подключения перед добавлением нового.",
+                tr("Параметры текущего профиля"),
+                tr("Исправьте поля текущего подключения перед добавлением нового."),
             )
             return
         profile = ConnectionProfile.from_settings(
@@ -371,7 +372,7 @@ class DesktopConnectionsMixin:
         self._fill_profile_combos()
         self._load_profile_fields(profile)
         self.source_connection_status.setText(
-            "Укажите реальный сервер, базу и роль, введите пароль и загрузите схемы. Сохраните профиль кнопкой «Сохранить настройки»."
+            tr("Укажите реальный сервер, базу и роль, введите пароль и загрузите схемы. Сохраните профиль кнопкой «Сохранить настройки».")
         )
 
     def _delete_connection_profile(self):
@@ -379,14 +380,14 @@ class DesktopConnectionsMixin:
             return
         if len(self._connection_profiles) <= 1:
             QMessageBox.information(
-                self, "Профили", "Нужно оставить хотя бы одно подключение."
+                self, tr("Профили"), tr("Нужно оставить хотя бы одно подключение.")
             )
             return
         if (
             QMessageBox.question(
                 self,
-                "Удалить профиль?",
-                "Удалится только локальный профиль. База данных и служебная история не удаляются.",
+                tr("Удалить профиль?"),
+                tr("Удалится только локальный профиль. База данных и служебная история не удаляются."),
             )
             != QMessageBox.StandardButton.Yes
         ):
@@ -416,7 +417,7 @@ class DesktopConnectionsMixin:
         )
         if (settings.host.lower(), settings.port, settings.dbname) == source_identity:
             raise ValueError(
-                "Служебная и исследуемая БД должны быть разными. Выберите отдельную служебную базу."
+                tr("Служебная и исследуемая БД должны быть разными. Выберите отдельную служебную базу.")
             )
         return settings
 
@@ -425,15 +426,15 @@ class DesktopConnectionsMixin:
             if (
                 QMessageBox.question(
                     self,
-                    "Восстановить профили?",
-                    "Сохранённый список профилей повреждён. Заменить его текущим восстановленным списком?",
+                    tr("Восстановить профили?"),
+                    tr("Сохранённый список профилей повреждён. Заменить его текущим восстановленным списком?"),
                 )
                 != QMessageBox.StandardButton.Yes
             ):
                 return False
         self._remember_profile()
         service = ConnectionProfile.from_settings(
-            "Служебная БД",
+            tr("Служебная БД"),
             self._service_database_settings(),
             profile_id=self._service_profile_id,
         )
@@ -486,9 +487,9 @@ class DesktopConnectionsMixin:
         self._reset_structural_feedback()
         if hasattr(self, "source_connection_status"):
             self.source_connection_status.setText(
-                "Набор схем изменён. Сохраните настройки перед следующим запуском."
+                tr("Набор схем изменён. Сохраните настройки перед следующим запуском.")
                 if schemas_only else
-                "Подключение изменено. Загрузите схемы или задайте их вручную."
+                tr("Подключение изменено. Загрузите схемы или задайте их вручную.")
             )
         self._refresh_calibration_status()
         self._refresh_managed_index_state()
@@ -500,7 +501,7 @@ class DesktopConnectionsMixin:
         self._reset_structural_feedback()
         self._sync_history_decision_controls()
         self.service_status.setText(
-            "Служебное подключение изменено. Проверьте его; история и решения требуют обновления."
+            tr("Служебное подключение изменено. Проверьте его; история и решения требуют обновления.")
         )
 
     def _load_source_schemas(self):
@@ -511,10 +512,10 @@ class DesktopConnectionsMixin:
         try:
             settings = self._source_catalog_settings()
         except ValueError as exc:
-            QMessageBox.warning(self, "Исследуемая БД", str(exc))
+            QMessageBox.warning(self, tr("Исследуемая БД"), str(exc))
             return
         self._schema_snapshot = settings
-        self.source_connection_status.setText("Подключаюсь и читаю доступные схемы…")
+        self.source_connection_status.setText(tr("Подключаюсь и читаю доступные схемы…"))
         self.source_connection_status.setToolTip("")
         worker = Worker(discover_schemas, settings)
         worker.signals.succeeded.connect(
@@ -535,7 +536,7 @@ class DesktopConnectionsMixin:
         available={name for name,_ in rows}
         selected=set(settings.allowed_schemas)&available or available
         for name, count in rows:
-            item = QListWidgetItem(f"{name} — таблиц и представлений: {count}")
+            item = QListWidgetItem(tr('{0} — таблиц и представлений: {1}', name, count))
             item.setData(Qt.ItemDataRole.UserRole, name)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(
@@ -553,15 +554,15 @@ class DesktopConnectionsMixin:
             self._workflow_connected.add(endpoint(self._source_catalog_settings()))
             self._refresh_workflow()
         self.source_connection_status.setText(
-            f"Подключено: {settings.host}:{settings.port}/{database}. Доступно схем: {len(rows)}. Выберите нужные и сохраните настройки."
+            tr('Подключено: {0}:{1}/{2}. Доступно схем: {3}. Выберите нужные и сохраните настройки.', settings.host, settings.port, database, len(rows))
         )
 
     def _source_schemas_failed(self,message):
         auth = password_failure(message)
         friendly = {
-            "missing": "Введите пароль этого подключения и снова загрузите схемы.",
-            "invalid": "PostgreSQL отклонил пароль. Проверьте пользователя и пароль.",
-        }.get(auth, "Подключение не удалось. Проверьте хост, порт и параметры SSL.")
+            "missing": tr("Введите пароль этого подключения и снова загрузите схемы."),
+            "invalid": tr("PostgreSQL отклонил пароль. Проверьте пользователя и пароль."),
+        }.get(auth, tr("Подключение не удалось. Проверьте хост, порт и параметры SSL."))
         self.source_connection_status.setText(friendly)
         self.source_connection_status.setToolTip(message)
         if hasattr(self,'workflow_status'):
@@ -600,9 +601,9 @@ class DesktopConnectionsMixin:
     def _history_source_label(record):
         context = record.target_context or {}
         if not isinstance(context, dict):
-            return "Не указана (некорректные метаданные)"
+            return tr("Не указана (некорректные метаданные)")
         if not context.get("database"):
-            return "Не указана (старая запись)"
+            return tr("Не указана (старая запись)")
         return f"{context.get('host', '?')}:{context.get('port', '?')}/{context['database']}"
 
     def _schema_checks_changed(self, *_):
@@ -623,13 +624,13 @@ class DesktopConnectionsMixin:
         try:
             settings = self._service_database_settings()
         except ValueError as exc:
-            QMessageBox.warning(self, "Служебная БД", str(exc))
+            QMessageBox.warning(self, tr("Служебная БД"), str(exc))
             return
         worker = Worker(check_service_connection, settings)
         worker.signals.succeeded.connect(self.service_status.setText)
         worker.signals.failed.connect(
             lambda message: self.service_status.setText(
-                "Служебная БД недоступна: " + message
+                tr("Служебная БД недоступна: ") + message
             )
         )
         self._start_worker(worker)
@@ -642,14 +643,13 @@ class DesktopConnectionsMixin:
         try:
             settings = self._service_database_settings()
         except ValueError as exc:
-            QMessageBox.warning(self, "Служебная БД", str(exc))
+            QMessageBox.warning(self, tr("Служебная БД"), str(exc))
             return
         if (
             QMessageBox.question(
                 self,
-                "Подготовить служебную схему?",
-                f"В {settings.host}:{settings.port}/{settings.dbname} будут созданы/обновлены только объекты служебной схемы pqo. "
-                "Исследуемые таблицы не меняются. Это именно выбранная вами служебная БД?",
+                tr("Подготовить служебную схему?"),
+                tr('В {0}:{1}/{2} будут созданы/обновлены только объекты служебной схемы pqo. Исследуемые таблицы не меняются. Это именно выбранная вами служебная БД?', settings.host, settings.port, settings.dbname),
             )
             != QMessageBox.StandardButton.Yes
         ):
@@ -658,7 +658,7 @@ class DesktopConnectionsMixin:
         worker.signals.succeeded.connect(self.service_status.setText)
         worker.signals.failed.connect(
             lambda message: self.service_status.setText(
-                "Схема не подготовлена: " + message
+                tr("Схема не подготовлена: ") + message
             )
         )
         self._start_worker(worker)
@@ -672,14 +672,13 @@ class DesktopConnectionsMixin:
         try:
             settings = self._service_database_settings()
         except ValueError as exc:
-            QMessageBox.warning(self, "Служебная БД", str(exc))
+            QMessageBox.warning(self, tr("Служебная БД"), str(exc))
             return
         if (
             QMessageBox.question(
                 self,
-                "Создать пустую служебную БД?",
-                f"На {settings.host}:{settings.port} будет создана база {settings.dbname}. "
-                "Нужны права CREATEDB и доступ к базе postgres. Существующая БД не заменяется. Продолжить?",
+                tr("Создать пустую служебную БД?"),
+                tr('На {0}:{1} будет создана база {2}. Нужны права CREATEDB и доступ к базе postgres. Существующая БД не заменяется. Продолжить?', settings.host, settings.port, settings.dbname),
             )
             != QMessageBox.StandardButton.Yes
         ):
@@ -687,6 +686,6 @@ class DesktopConnectionsMixin:
         worker = Worker(create_service_database, settings, confirmed=True)
         worker.signals.succeeded.connect(self.service_status.setText)
         worker.signals.failed.connect(
-            lambda message: self.service_status.setText("БД не создана: " + message)
+            lambda message: self.service_status.setText(tr("БД не создана: ") + message)
         )
         self._start_worker(worker)

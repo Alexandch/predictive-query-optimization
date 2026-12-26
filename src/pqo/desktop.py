@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import asdict, replace
 import faulthandler
 import json
@@ -12,7 +13,7 @@ import sys
 import traceback
 from threading import Thread
 
-from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal, pyqtSlot, qInstallMessageHandler
+from PyQt6.QtCore import QLocale, QObject, QSettings, Qt, QTimer, pyqtSignal, pyqtSlot, qInstallMessageHandler
 from PyQt6.QtGui import QFont, QIcon
 from PyQt6.QtWidgets import (
     QApplication,
@@ -43,6 +44,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .i18n import LANGUAGES, set_language, tr
 from .analysis_service import QueryAnalysis, analyze_query, analyze_query_adaptive
 from .app_paths import resource_root, writable_root
 from .model_trial import activate_trial, rollback_trial, materialize_trial, trial_state
@@ -176,10 +178,10 @@ def _gui_exception_handler(exc_type, exc_value, exc_traceback):
         if isinstance(widget, MainWindow):
             widget._set_query_actions_enabled(True)
             widget.recommendation_text.setPlainText(
-                "Не удалось отобразить результат рекомендаций. "
-                "Прогноз сохранён на экране; подробности записаны в desktop-errors.log."
+                tr("Не удалось отобразить результат рекомендаций. "
+                "Прогноз сохранён на экране; подробности записаны в desktop-errors.log.")
             )
-            widget.statusBar().showMessage(f"Ошибка интерфейса: {exc_type.__name__}: {exc_value}")
+            widget.statusBar().showMessage(tr('Ошибка интерфейса: {0}: {1}', exc_type.__name__, exc_value))
             break
 
 
@@ -231,29 +233,28 @@ def _format_index_action(action) -> str:
 
 def _format_structural_recommendations(recommendations) -> str:
     if not recommendations:
-        return "Структурные рекомендации: обоснованных гипотез не найдено."
+        return tr("Структурные рекомендации: обоснованных гипотез не найдено.")
     categories = {
-        "aggregation": "Агрегация",
+        "aggregation": tr("Агрегация"),
         "join": "JOIN",
-        "sort": "Сортировка",
-        "materialized_view": "Материализованное представление",
+        "sort": tr("Сортировка"),
+        "materialized_view": tr("Материализованное представление"),
     }
-    priorities = {"high": "высокий", "medium": "средний", "low": "низкий"}
+    priorities = {"high": tr("высокий"), "medium": tr("средний"), "low": tr("низкий")}
     lines = [
-        "СТРУКТУРНЫЕ РЕКОМЕНДАЦИИ — гипотезы, требуют отдельной проверки:"
+        tr("СТРУКТУРНЫЕ РЕКОМЕНДАЦИИ — гипотезы, требуют отдельной проверки:")
     ]
     for position, item in enumerate(recommendations, start=1):
         lines.extend(
             (
-                f"{position}. [{categories[item.category.value]}; "
-                f"приоритет: {priorities[item.priority.value]}] {item.title}",
-                f"   Основание: {item.evidence}",
-                f"   Действие: {item.action}",
-                f"   Проверка: {item.verification}",
+                tr('{0}. [{1}; приоритет: {2}] {3}', position, categories[item.category.value], priorities[item.priority.value], item.title),
+                tr('   Основание: {0}', item.evidence),
+                tr('   Действие: {0}', item.action),
+                tr('   Проверка: {0}', item.verification),
             )
         )
         if item.suggested_sql:
-            lines.append(f"   Шаблон SQL:\n{item.suggested_sql}")
+            lines.append(tr('   Шаблон SQL:\n{0}', item.suggested_sql))
     return "\n".join(lines)
 
 
@@ -270,23 +271,22 @@ def _sql_editor_identity(sql_text: str) -> str:
 
 def _format_prediction(prediction) -> str:
     if prediction.estimate_source == "exact_history":
-        return f"{prediction.predicted_time_ms:.2f} мс\nоценка по предыдущим\nизмерениям этого SQL"
+        return tr('{0:.2f} мс\nоценка по предыдущим\nизмерениям этого SQL', prediction.predicted_time_ms)
     source = (
-        "ML + профиль БД"
+        tr("ML + профиль БД")
         if prediction.estimate_source == "database_profile"
-        else "ML-модель"
+        else tr("ML-модель")
     )
-    return f"{prediction.predicted_time_ms:.2f} мс\nориентир: {source}"
+    return tr('{0:.2f} мс\nориентир: {1}', prediction.predicted_time_ms, source)
 
 
 def _prediction_tooltip(prediction) -> str:
     if prediction.estimate_source == "exact_history":
-        return "Оценка основана на предыдущих измерениях этого SQL."
-    message = "Время оценено по плану PostgreSQL без выполнения запроса."
+        return tr("Оценка основана на предыдущих измерениях этого SQL.")
+    message = tr("Время оценено по плану PostgreSQL без выполнения запроса.")
     if prediction.unseen_template_test:
         count, rate = prediction.unseen_template_test
-        message += (f" В контрольной выборке базовой модели из {count} запросов с новыми шаблонами "
-                    f"доля прогнозов с ошибкой до ±20% составила {rate:.1f}%.")
+        message += (tr(' В контрольной выборке базовой модели из {0} запросов с новыми шаблонами доля прогнозов с ошибкой до ±20% составила {1:.1f}%.', count, rate))
     return message
 
 
@@ -298,20 +298,19 @@ def _format_index_impact(step: SequentialRecommendationStep) -> str:
         if step.target_relation_size_bytes > 0
         else None
     )
-    storage_text = f"+{index_mib:.2f} МиБ"
+    storage_text = tr('+{0:.2f} МиБ', index_mib)
     if storage_ratio is not None:
         storage_text += (
-            f" ({storage_ratio:.1%} от текущего полного размера таблицы "
-            f"{relation_mib:.2f} МиБ)"
+            tr(' ({0:.1%} от текущего полного размера таблицы {1:.2f} МиБ)', storage_ratio, relation_mib)
         )
         if storage_ratio >= 0.25:
-            storage_risk = "заметный"
+            storage_risk = tr("заметный")
         elif storage_ratio >= 0.10:
-            storage_risk = "умеренный"
+            storage_risk = tr("умеренный")
         else:
-            storage_risk = "небольшой"
+            storage_risk = tr("небольшой")
     else:
-        storage_risk = "не определён"
+        storage_risk = tr("не определён")
     writes = (
         step.target_insert_count
         + step.target_update_count
@@ -319,72 +318,60 @@ def _format_index_impact(step: SequentialRecommendationStep) -> str:
     )
     if writes:
         activity = (
-            f"статистика PostgreSQL: INSERT={step.target_insert_count:,}, "
-            f"UPDATE={step.target_update_count:,}, "
-            f"DELETE={step.target_delete_count:,}"
+            tr('статистика PostgreSQL: INSERT={0:,}, UPDATE={1:,}, DELETE={2:,}', step.target_insert_count, step.target_update_count, step.target_delete_count)
         )
     else:
         activity = (
-            "PostgreSQL не зарегистрировал операции записи после последнего "
-            "сброса статистики"
+            tr("PostgreSQL не зарегистрировал операции записи после последнего "
+            "сброса статистики")
         )
     overlap = (
-        f"   • Пересечение: {step.target_key_overlap_count} существующих индексов "
-        "с такими ведущими ключами, но без полного покрытия кандидата. Новый "
-        "индекс будет дополнительным; старые индексы автоматически не удаляются."
+        tr('   • Пересечение: {0} существующих индексов с такими ведущими ключами, но без полного покрытия кандидата. Новый индекс будет дополнительным; старые индексы автоматически не удаляются.', step.target_key_overlap_count)
         if step.target_key_overlap_count else
-        "   • Пересечение: подходящий обычный B-tree с такими ведущими ключами не найден."
+        tr("   • Пересечение: подходящий обычный B-tree с такими ведущими ключами не найден.")
     )
     if step.target_key_overlap_count is None:
-        overlap = "   • Пересечение: сведения о существующих ведущих ключах не сохранены."
+        overlap = tr("   • Пересечение: сведения о существующих ведущих ключах не сохранены.")
     payload = (
         "   • INCLUDE: " + ", ".join(step.action.include_columns) +
-        ". Это хранимые данные, не ключи поиска или сортировки; index-only scan "
-        "зависит также от видимости строк. Обновление этих столбцов может препятствовать HOT."
-        if step.action.include_columns else "   • INCLUDE: дополнительных столбцов нет."
+        tr(". Это хранимые данные, не ключи поиска или сортировки; index-only scan "
+        "зависит также от видимости строк. Обновление этих столбцов может препятствовать HOT.")
+        if step.action.include_columns else tr("   • INCLUDE: дополнительных столбцов нет.")
     )
     gain = step.before_time_ms - step.after_time_ms
     payback = (
-        f"   • Только стоимость построения: около {max(1, math.ceil(step.creation_time_ms / gain))} "
-        "повторений этого SELECT при сохранении измеренной экономии. Это грубый "
-        "ориентир без стоимости записи, хранения и изменения нагрузки."
+        tr('   • Только стоимость построения: около {0} повторений этого SELECT при сохранении измеренной экономии. Это грубый ориентир без стоимости записи, хранения и изменения нагрузки.', max(1, math.ceil(step.creation_time_ms / gain)))
         if gain > 0 and step.creation_time_ms > 0 else
-        "   • Окупаемость построения не оценена: недостаточно измерений."
+        tr("   • Окупаемость построения не оценена: недостаточно измерений.")
     )
     return "\n".join(
         (
-            "   Оценка влияния на другие операции:",
-            "   • Ключи B-tree: " + ", ".join(step.action.key_columns) + ".",
+            tr("   Оценка влияния на другие операции:"),
+            tr("   • Ключи B-tree: ") + ", ".join(step.action.key_columns) + ".",
             payload,
             overlap,
-            f"   • Диск: {storage_text}.",
+            tr('   • Диск: {0}.', storage_text),
             (
-                f"   • Индексов на таблице: сейчас "
-                f"{step.target_existing_index_count}, после применения будет "
-                f"{step.target_existing_index_count + 1}."
+                tr('   • Индексов на таблице: сейчас {0}, после применения будет {1}.', step.target_existing_index_count, step.target_existing_index_count + 1)
             ),
             (
-                "   • Запись: INSERT обслуживает ещё один B-tree; UPDATE индексируемых "
+                tr("   • Запись: INSERT обслуживает ещё один B-tree; UPDATE индексируемых "
                 "ключей и INCLUDE-столбцов может препятствовать HOT. DELETE и последующая "
                 "очистка также добавляют работу; фактическая "
-                "задержка записи этим тестом не измерялась."
+                "задержка записи этим тестом не измерялась.")
             ),
-            f"   • Наблюдаемая активность таблицы: {activity}. Это счётчики, не частота и не прогноз нагрузки.",
+            tr('   • Наблюдаемая активность таблицы: {0}. Это счётчики, не частота и не прогноз нагрузки.', activity),
             (
-                f"   • Построение в тесте: {step.creation_time_ms:.2f} мс; обычный "
-                "CREATE INDEX может блокировать запись, поэтому в production "
-                "нужно окно обслуживания или CREATE INDEX CONCURRENTLY."
+                tr('   • Построение в тесте: {0:.2f} мс; обычный CREATE INDEX может блокировать запись, поэтому в production нужно окно обслуживания или CREATE INDEX CONCURRENTLY.', step.creation_time_ms)
             ),
             payback,
             (
-                "   • Другие SELECT: PostgreSQL может не использовать индекс, "
+                tr("   • Другие SELECT: PostgreSQL может не использовать индекс, "
                 "но дополнительный индекс занимает диск и кэш. Ускорение доказано "
-                "только для текущего SQL; влияние на общую нагрузку не измерено."
+                "только для текущего SQL; влияние на общую нагрузку не измерено.")
             ),
             (
-                f"   • Итог риска: влияние на хранилище — {storage_risk}; "
-                "влияние на задержку записи — не определено без отдельного "
-                "теста репрезентативной нагрузки."
+                tr('   • Итог риска: влияние на хранилище — {0}; влияние на задержку записи — не определено без отдельного теста репрезентативной нагрузки.', storage_risk)
             ),
         )
     )
@@ -394,23 +381,21 @@ def _format_index_candidate_checks(plan: SequentialRecommendationPlan) -> str:
     if not plan.candidate_checks:
         return ""
     reasons = {
-        "index_not_used": "PostgreSQL не использовал индекс",
-        "non_positive_reward": "наградой не компенсированы издержки",
-        "absolute_gain_too_small": "недостаточная абсолютная экономия",
-        "relative_gain_too_small": "недостаточный относительный выигрыш",
-        "budget_exceeded": "превышен бюджет размера",
-        "statement_timeout": "проверка остановлена по тайм-ауту",
+        "index_not_used": tr("PostgreSQL не использовал индекс"),
+        "non_positive_reward": tr("наградой не компенсированы издержки"),
+        "absolute_gain_too_small": tr("недостаточная абсолютная экономия"),
+        "relative_gain_too_small": tr("недостаточный относительный выигрыш"),
+        "budget_exceeded": tr("превышен бюджет размера"),
+        "statement_timeout": tr("проверка остановлена по тайм-ауту"),
     }
-    lines = [f"Фактически проверено кандидатов: {len(plan.candidate_checks)} "
-             f"(лимит {plan.max_candidates_per_step} на шаг).",
-             "Это ограниченная проверка по рейтингу модели, не полный перебор всех индексов."]
+    lines = [tr('Фактически проверено кандидатов: {0} (лимит {1} на шаг).', len(plan.candidate_checks), plan.max_candidates_per_step),
+             tr("Это ограниченная проверка по рейтингу модели, не полный перебор всех индексов.")]
     for number, check in enumerate(plan.candidate_checks, 1):
-        status = "принят в проверенный план" if check.accepted else reasons.get(check.rejection_reason, check.rejection_reason or "отклонён")
-        time = (f"{check.before_time_ms:.2f} → {check.after_time_ms:.2f} мс"
-                if check.after_time_ms is not None else "замер с индексом не завершён")
-        lines.append(f"{number}. Шаг {check.plan_step}: {_format_index_action(check.action)}\n"
-                     f"   {status}; {time}.")
-    lines.append("Отклонённые индексы удалялись перед следующей пробой; по завершении теста откатан и принятый план.")
+        status = tr("принят в проверенный план") if check.accepted else reasons.get(check.rejection_reason, check.rejection_reason or tr("отклонён"))
+        time = (tr('{0:.2f} → {1:.2f} мс', check.before_time_ms, check.after_time_ms)
+                if check.after_time_ms is not None else tr("замер с индексом не завершён"))
+        lines.append(tr('{0}. Шаг {1}: {2}\n   {3}; {4}.', number, check.plan_step, _format_index_action(check.action), status, time))
+    lines.append(tr("Отклонённые индексы удалялись перед следующей пробой; по завершении теста откатан и принятый план."))
     return "\n".join(lines)
 
 
@@ -420,11 +405,9 @@ def _format_verified_index_summary(
     if plan is None or not plan.steps:
         return ""
     lines = [
-        "ПРОВЕРЕННЫЙ ИНДЕКСНЫЙ ПЛАН — остаётся действующей рекомендацией:",
+        tr("ПРОВЕРЕННЫЙ ИНДЕКСНЫЙ ПЛАН — остаётся действующей рекомендацией:"),
         (
-            f"Фактическое время: {plan.baseline_time_ms:.2f} → "
-            f"{plan.final_time_ms:.2f} мс "
-            f"({plan.measured_improvement_ratio:+.1%})."
+            tr('Фактическое время: {0:.2f} → {1:.2f} мс ({2:+.1%}).', plan.baseline_time_ms, plan.final_time_ms, plan.measured_improvement_ratio)
         ),
     ]
     for number, step in enumerate(plan.steps, start=1):
@@ -438,10 +421,20 @@ def _format_verified_index_summary(
 
 
 class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMixin, TransactionTabMixin, QMainWindow):
-    def __init__(self) -> None:
+    reopen_requested = pyqtSignal()
+
+    def __init__(self, *, language=None, demo=False) -> None:
         super().__init__()
         ARTIFACT_ROOT.mkdir(parents=True, exist_ok=True)
         self.preferences = open_preferences(QSettings)
+        # A demo uses its own profile and a fixed language for all stages.
+        self._fixed_language = demo
+        code = language or self.preferences.value("ui_language", "ru")
+        self.ui_language = "en" if code == "en" else "ru"
+        set_language(self.ui_language)
+        if self.ui_language == "en":
+            self.setLocale(QLocale("en_US"))
+        self.language_selectors = []
         self._active_workers: set[Worker] = set()
         self.history_records = []
         self._rewrite_choice_plan: SQLRewritePlan | None = None
@@ -485,7 +478,41 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self._refresh_calibration_status()
         self._refresh_managed_index_state()
         self._apply_style()
-        self.statusBar().showMessage("Готово")
+        self.statusBar().showMessage(tr("Готово"))
+
+    def _language_selector(self):
+        selector = QComboBox()
+        selector.setAccessibleName("Язык / Language")
+        for code, name in LANGUAGES.items():
+            selector.addItem(name, code)
+        selector.setCurrentIndex(selector.findData(self.ui_language))
+        selector.activated.connect(lambda _: self._choose_language(selector.currentData()))
+        self.language_selectors.append(selector)
+        return selector
+
+    def _choose_language(self, code):
+        for selector in self.language_selectors:
+            selector.setCurrentIndex(selector.findData(self.ui_language))
+        if self._fixed_language or code not in LANGUAGES or code == self.ui_language:
+            return
+        if not self._user_action_ready(database=False):
+            return
+        answer = QMessageBox.question(
+            self, "Язык / Language",
+            "Reopen the workspace in English? Unsaved edits, results and session passwords will be cleared."
+            if code == "en" else
+            "Открыть рабочее окно заново на русском? Несохранённые правки, результаты и пароли сеанса будут сброшены.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.preferences.setValue("ui_language", code)
+        self.preferences.sync()
+        if self.preferences.status() != QSettings.Status.NoError:
+            QMessageBox.warning(self, "Язык / Language", tr("Не удалось сохранить выбранный язык."))
+            return
+        self.reopen_requested.emit()
 
     def _start_worker(self, worker: Worker) -> None:
         """Use Python-owned thread states; deliver results to Qt only via signals."""
@@ -509,7 +536,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
     def closeEvent(self, event):
         if self._active_workers:
-            self.statusBar().showMessage("Дождитесь завершения фоновой операции перед закрытием.")
+            self.statusBar().showMessage(tr("Дождитесь завершения фоновой операции перед закрытием."))
             event.ignore()
             return
         super().closeEvent(event)
@@ -554,16 +581,16 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self._set_query_actions_enabled(True)
         if self._rewrite_check_active:
             self._rewrite_check_active = False
-            self.variant_status.setText(f"Проверка не завершена: {message}")
-            self.rewrite_notice.setText(f"Проверка переписывания не завершена: {message}")
+            self.variant_status.setText(tr('Проверка не завершена: {0}', message))
+            self.rewrite_notice.setText(tr('Проверка переписывания не завершена: {0}', message))
             self.rewrite_notice.show()
             if self.rewrite_journal_check.isChecked():
                 self._refresh_rewrite_journal()
         if self.rewrite_measurement_operation is not None:
             self.rewrite_measurement_operation = None
             self.rewrite_management_status.setText(
-                "Текст SQL изменён, но контрольный замер завершился ошибкой. "
-                "Можно повторить анализ или вернуть исходный SQL."
+                tr("Текст SQL изменён, но контрольный замер завершился ошибкой. "
+                "Можно повторить анализ или вернуть исходный SQL.")
             )
         self._task_failed(message)
 
@@ -571,7 +598,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         page = QWidget()
         layout = QVBoxLayout(page)
 
-        title = QLabel("Анализ SQL-запроса")
+        title = QLabel(tr("Анализ SQL-запроса"))
         title.setObjectName("pageTitle")
         layout.addWidget(title)
         self.analysis_database_target = QLabel()
@@ -587,7 +614,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         layout.addWidget(self.rewrite_notice)
 
         self.sql_editor = QPlainTextEdit()
-        self.sql_editor.setPlaceholderText("Введите один SELECT или WITH-запрос…")
+        self.sql_editor.setPlaceholderText(tr("Введите один SELECT или WITH-запрос…"))
         self.sql_editor.setPlainText(
             "SELECT flight_id, scheduled_departure\n"
             "FROM aviation.flights\n"
@@ -600,18 +627,18 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.sql_editor.textChanged.connect(self._sync_variant_button)
         self.sql_editor.textChanged.connect(self._invalidate_rewrite_candidates)
         self.sql_splitter = QSplitter(Qt.Orientation.Horizontal)
-        source_group = QGroupBox("Исходный / текущий SQL")
+        source_group = QGroupBox(tr("Исходный / текущий SQL"))
         source_layout = QVBoxLayout(source_group)
         source_layout.addWidget(self.sql_editor)
         self.sql_splitter.addWidget(source_group)
-        variant_group = QGroupBox("Вариант SQL — отдельно от исходного")
+        variant_group = QGroupBox(tr("Вариант SQL — отдельно от исходного"))
         variant_layout = QVBoxLayout(variant_group)
         self.rewrite_candidate_combo = QComboBox()
         self.rewrite_candidate_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.rewrite_candidate_combo.setMinimumContentsLength(24)
-        self.rewrite_candidate_combo.setPlaceholderText("Проверенные варианты появятся после анализа")
+        self.rewrite_candidate_combo.setPlaceholderText(tr("Проверенные варианты появятся после анализа"))
         self.rewrite_candidate_combo.setEnabled(False)
         self.rewrite_candidate_combo.setVisible(False)
         self.rewrite_candidate_combo.currentIndexChanged.connect(self._select_rewrite_candidate)
@@ -620,34 +647,34 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.rewrite_candidate_details.setReadOnly(True)
         self.rewrite_candidate_details.setVisible(False)
         self.rewrite_candidate_details.setMaximumHeight(105)
-        self.rewrite_candidate_details.setPlaceholderText("Статус и замеры выбранного варианта")
+        self.rewrite_candidate_details.setPlaceholderText(tr("Статус и замеры выбранного варианта"))
         variant_layout.addWidget(self.rewrite_candidate_details)
         self.rewrite_editor = QPlainTextEdit()
         self.rewrite_editor.setFont(QFont("Cascadia Mono", 10))
         self.rewrite_editor.setMinimumHeight(210)
         self.rewrite_editor.setPlaceholderText(
-            "Здесь появится автоматический вариант. Можно изменить текст или "
-            "вставить свой SELECT, затем отдельно проверить его и измерить."
+            tr("Здесь появится автоматический вариант. Можно изменить текст или "
+            "вставить свой SELECT, затем отдельно проверить его и измерить.")
         )
         variant_layout.addWidget(self.rewrite_editor)
-        self.compare_variant_button = QPushButton("Проверить вариант и измерить оба SQL")
+        self.compare_variant_button = QPushButton(tr("Проверить вариант и измерить оба SQL"))
         self.compare_variant_button.setEnabled(False)
         self.compare_variant_button.clicked.connect(self._start_variant_comparison)
         variant_layout.addWidget(self.compare_variant_button)
-        self.rewrite_journal_check = QCheckBox("Сохранять проверки SQL в локальный журнал")
+        self.rewrite_journal_check = QCheckBox(tr("Сохранять проверки SQL в локальный журнал"))
         self.rewrite_journal_check.setChecked(
             str(self.preferences.value("rewrite_journal_enabled", "true")).lower() in {"1", "true", "yes"}
         )
         self.rewrite_journal_check.setToolTip(
-            "Локально сохраняются оба SQL, включая литералы, планы и замеры. "
+            tr("Локально сохраняются оба SQL, включая литералы, планы и замеры. "
             "Пароль подключения не сохраняется. Независимо от истории pqo; "
-            "данные не отправляются наружу и не используются для обучения автоматически."
+            "данные не отправляются наружу и не используются для обучения автоматически.")
         )
         self.rewrite_journal_check.toggled.connect(
             lambda checked: self.preferences.setValue("rewrite_journal_enabled", checked)
         )
         variant_layout.addWidget(self.rewrite_journal_check)
-        self.variant_status = QLabel("Исходный SQL слева не меняется при сравнении.")
+        self.variant_status = QLabel(tr("Исходный SQL слева не меняется при сравнении."))
         self.variant_status.setWordWrap(True)
         variant_layout.addWidget(self.variant_status)
         self.rewrite_editor.textChanged.connect(self._variant_edited)
@@ -657,46 +684,46 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         layout.addWidget(self.sql_splitter)
 
         controls = QHBoxLayout()
-        self.analyze_button = QPushButton("Быстрый ML-прогноз")
+        self.analyze_button = QPushButton(tr("Быстрый ML-прогноз"))
         self.analyze_button.setObjectName("primaryButton")
         self.analyze_button.setToolTip(
-            "Строит оценочный EXPLAIN-план, собирает признаки SQL и БД и "
-            "выдаёт ML-прогноз без выполнения запроса."
+            tr("Строит оценочный EXPLAIN-план, собирает признаки SQL и БД и "
+            "выдаёт ML-прогноз без выполнения запроса.")
         )
         self.analyze_button.clicked.connect(self._start_analysis)
         controls.addWidget(self.analyze_button)
-        self.deep_analyze_button = QPushButton("Глубокий анализ индексов")
+        self.deep_analyze_button = QPushButton(tr("Глубокий анализ индексов"))
         self.deep_analyze_button.setToolTip(
-            "Выполняет SELECT через EXPLAIN ANALYZE и проверяет до двух "
-            "временных индексов с полным откатом."
+            tr("Выполняет SELECT через EXPLAIN ANALYZE и проверяет до двух "
+            "временных индексов с полным откатом.")
         )
         self.deep_analyze_button.clicked.connect(self._start_sequential_analysis)
         controls.addWidget(self.deep_analyze_button)
-        self.cancel_deep_button = QPushButton("Отменить анализ")
+        self.cancel_deep_button = QPushButton(tr("Отменить анализ"))
         self.cancel_deep_button.setVisible(False)
         self.cancel_deep_button.clicked.connect(self._cancel_deep_analysis)
         controls.addWidget(self.cancel_deep_button)
         self.rewrite_analyze_button = QPushButton(
-            "Проверить безопасное переписывание SQL"
+            tr("Проверить безопасное переписывание SQL")
         )
         self.rewrite_analyze_button.setToolTip(
-            "Формирует безопасные варианты SQL, доказывает эквивалентность "
-            "результатов и измеряет фактическое время выполнения."
+            tr("Формирует безопасные варианты SQL, доказывает эквивалентность "
+            "результатов и измеряет фактическое время выполнения.")
         )
         self.rewrite_analyze_button.clicked.connect(self._start_rewrite_analysis)
         controls.addWidget(self.rewrite_analyze_button)
-        self.persist_check = QCheckBox("Сохранять в служебную историю")
+        self.persist_check = QCheckBox(tr("Сохранять в служебную историю"))
         self.persist_check.setChecked(
             str(self.preferences.value("persist_analysis", "false")).lower()
             in {"1", "true", "yes"}
         )
         self.persist_check.setToolTip(
-            "История сохраняется через отдельное служебное подключение в настройках. "
-            "Установка pqo в исследуемой БД не требуется."
+            tr("История сохраняется через отдельное служебное подключение в настройках. "
+            "Установка pqo в исследуемой БД не требуется.")
         )
         controls.addWidget(self.persist_check)
         controls.addStretch()
-        controls.addWidget(QLabel("Порог рекомендации, мс:"))
+        controls.addWidget(QLabel(tr("Порог рекомендации, мс:")))
         self.threshold_spin = QDoubleSpinBox()
         self.threshold_spin.setRange(0, 1_000_000)
         self.threshold_spin.setDecimals(1)
@@ -707,11 +734,11 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         layout.addLayout(controls)
 
         evidence_controls = QHBoxLayout()
-        evidence_controls.addWidget(QLabel("Минимальный фактический выигрыш:"))
+        evidence_controls.addWidget(QLabel(tr("Минимальный фактический выигрыш:")))
         self.minimum_gain_spin = QDoubleSpinBox()
         self.minimum_gain_spin.setRange(0, 1_000_000)
         self.minimum_gain_spin.setDecimals(1)
-        self.minimum_gain_spin.setSuffix(" мс")
+        self.minimum_gain_spin.setSuffix(tr(" мс"))
         self.minimum_gain_spin.setValue(
             read_number(self.preferences, "minimum_gain_ms", 5.0, minimum=0, maximum=1_000_000)
         )
@@ -725,7 +752,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         )
         evidence_controls.addWidget(self.minimum_gain_percent_spin)
         evidence_hint = QLabel(
-            "Совет принимается, только если выполнены порог времени и оба условия выигрыша."
+            tr("Совет принимается, только если выполнены порог времени и оба условия выигрыша.")
         )
         evidence_hint.setObjectName("mutedLabel")
         evidence_controls.addWidget(evidence_hint)
@@ -733,24 +760,24 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         layout.addLayout(evidence_controls)
 
         calibration_controls = QHBoxLayout()
-        self.use_calibration_check = QCheckBox("Использовать калибровку этой БД")
+        self.use_calibration_check = QCheckBox(tr("Использовать калибровку этой БД"))
         self.use_calibration_check.setChecked(True)
         self.use_calibration_check.setVisible(False)
         calibration_controls.addWidget(self.use_calibration_check)
-        self.calibrate_button = QPushButton("Добавить текущий SQL в калибровку")
+        self.calibrate_button = QPushButton(tr("Добавить текущий SQL в калибровку"))
         self.calibrate_button.clicked.connect(self._start_calibration)
         self.calibrate_button.setVisible(False)
         calibration_controls.addWidget(self.calibrate_button)
         self.batch_calibrate_button = QPushButton(
-            "Предварительно калибровать по файлу SQL"
+            tr("Предварительно калибровать по файлу SQL")
         )
         self.batch_calibrate_button.setToolTip(
-            "Выполняет до 30 разделённых точкой с запятой SELECT/WITH-запросов "
-            "и сравнивает MAE до и после калибровки."
+            tr("Выполняет до 30 разделённых точкой с запятой SELECT/WITH-запросов "
+            "и сравнивает MAE до и после калибровки.")
         )
         self.batch_calibrate_button.clicked.connect(self._start_batch_calibration)
         calibration_controls.addWidget(self.batch_calibrate_button)
-        self.calibration_status = QLabel("Калибровка: профиль не создан")
+        self.calibration_status = QLabel(tr("Калибровка: профиль не создан"))
         self.calibration_status.setObjectName("mutedLabel")
         calibration_controls.addWidget(self.calibration_status)
         calibration_controls.addStretch()
@@ -758,48 +785,48 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
         metrics = QGridLayout()
         self.predicted_value = self._metric_card(
-            metrics, 0, "ML-прогноз (без выполнения SQL)", "—"
+            metrics, 0, tr("ML-прогноз (без выполнения SQL)"), "—"
         )
         self.predicted_value.setToolTip(
-            "Оценка строится по EXPLAIN без ANALYZE, признакам SQL, "
-            "плана и подключённой БД. Сам SELECT не выполняется."
+            tr("Оценка строится по EXPLAIN без ANALYZE, признакам SQL, "
+            "плана и подключённой БД. Сам SELECT не выполняется.")
         )
-        self.cost_value = self._metric_card(metrics, 1, "Стоимость плана", "—")
-        self.rows_value = self._metric_card(metrics, 2, "Строки плана", "—")
-        self.node_value = self._metric_card(metrics, 3, "Корневой узел", "—")
+        self.cost_value = self._metric_card(metrics, 1, tr("Стоимость плана"), "—")
+        self.rows_value = self._metric_card(metrics, 2, tr("Строки плана"), "—")
+        self.node_value = self._metric_card(metrics, 3, tr("Корневой узел"), "—")
         layout.addLayout(metrics)
 
-        recommendation_group = QGroupBox("Рекомендации по оптимизации")
+        recommendation_group = QGroupBox(tr("Рекомендации по оптимизации"))
         recommendation_layout = QVBoxLayout(recommendation_group)
         self.recommendation_text = QPlainTextEdit()
         self.recommendation_text.setReadOnly(True)
         self.recommendation_text.setMaximumHeight(300)
         self.recommendation_text.setPlaceholderText(
-            "Рекомендация появится после анализа достаточно долгого запроса."
+            tr("Рекомендация появится после анализа достаточно долгого запроса.")
         )
         recommendation_layout.addWidget(self.recommendation_text)
 
         index_management_row = QHBoxLayout()
         self.apply_indexes_button = QPushButton(
-            "Создать индексы в выбранной БД"
+            tr("Создать индексы в выбранной БД")
         )
         self.apply_indexes_button.setEnabled(False)
         self.apply_indexes_button.setToolTip(
-            "Создаёт только индексы из последнего глубокого анализа, фиксирует "
-            "их в PostgreSQL и повторяет фактический замер."
+            tr("Создаёт только индексы из последнего глубокого анализа, фиксирует "
+            "их в PostgreSQL и повторяет фактический замер.")
         )
         self.apply_indexes_button.clicked.connect(self._start_apply_indexes)
         index_management_row.addWidget(self.apply_indexes_button)
-        self.rollback_indexes_button = QPushButton("Откатить применённые индексы")
+        self.rollback_indexes_button = QPushButton(tr("Откатить применённые индексы"))
         self.rollback_indexes_button.setEnabled(False)
         self.rollback_indexes_button.setToolTip(
-            "Удаляет только индексы, созданные приложением и записанные в "
-            "локальном журнале управляемых индексов."
+            tr("Удаляет только индексы, созданные приложением и записанные в "
+            "локальном журнале управляемых индексов.")
         )
         self.rollback_indexes_button.clicked.connect(self._start_rollback_indexes)
         index_management_row.addWidget(self.rollback_indexes_button)
         self.index_management_status = QLabel(
-            "Сначала выполните глубокий анализ индексов."
+            tr("Сначала выполните глубокий анализ индексов.")
         )
         self.index_management_status.setObjectName("mutedLabel")
         index_management_row.addWidget(self.index_management_status, 2)
@@ -807,26 +834,26 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
         rewrite_management_row = QHBoxLayout()
         self.apply_rewrite_button = QPushButton(
-            "Заменить SQL в редакторе и измерить"
+            tr("Заменить SQL в редакторе и измерить")
         )
         self.apply_rewrite_button.setEnabled(False)
         self.apply_rewrite_button.setToolTip(
-            "Заменяет текст в редакторе на доказанно эквивалентный вариант и "
-            "повторяет фактический анализ. Схема и данные БД не изменяются."
+            tr("Заменяет текст в редакторе на доказанно эквивалентный вариант и "
+            "повторяет фактический анализ. Схема и данные БД не изменяются.")
         )
         self.apply_rewrite_button.clicked.connect(self._apply_verified_rewrite)
         rewrite_management_row.addWidget(self.apply_rewrite_button)
         self.rollback_rewrite_button = QPushButton(
-            "Вернуть исходный SQL и измерить"
+            tr("Вернуть исходный SQL и измерить")
         )
         self.rollback_rewrite_button.setEnabled(False)
         self.rollback_rewrite_button.setToolTip(
-            "Возвращает исходный текст запроса в редактор и повторяет измерение."
+            tr("Возвращает исходный текст запроса в редактор и повторяет измерение.")
         )
         self.rollback_rewrite_button.clicked.connect(self._rollback_applied_rewrite)
         rewrite_management_row.addWidget(self.rollback_rewrite_button)
         self.rewrite_management_status = QLabel(
-            "Сначала выполните проверку переписывания SQL."
+            tr("Сначала выполните проверку переписывания SQL.")
         )
         self.rewrite_management_status.setObjectName("mutedLabel")
         self.rewrite_management_status.setWordWrap(True)
@@ -834,14 +861,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         recommendation_layout.addLayout(rewrite_management_row)
 
         self.structural_management_group = QGroupBox(
-            "Структурные рекомендации — отдельная проверка"
+            tr("Структурные рекомендации — отдельная проверка")
         )
         structural_management_layout = QVBoxLayout(
             self.structural_management_group
         )
         feedback_explanation = QLabel(
-            "Обратная связь по структурным советам (не управление индексами). "
-            "Становится доступна только для рекомендаций, сохранённых в истории pqo."
+            tr("Обратная связь по структурным советам (не управление индексами). "
+            "Становится доступна только для рекомендаций, сохранённых в истории pqo.")
         )
         feedback_explanation.setObjectName("mutedLabel")
         feedback_explanation.setWordWrap(True)
@@ -855,9 +882,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         )
         feedback_row.addWidget(self.structural_recommendation_combo, 2)
         self.structural_feedback_note = QLineEdit()
-        self.structural_feedback_note.setPlaceholderText("Комментарий (необязательно)")
+        self.structural_feedback_note.setPlaceholderText(tr("Комментарий (необязательно)"))
         feedback_row.addWidget(self.structural_feedback_note, 2)
-        self.accept_structural_button = QPushButton("Принять")
+        self.accept_structural_button = QPushButton(tr("Принять"))
         self.accept_structural_button.setEnabled(False)
         self.accept_structural_button.clicked.connect(
             lambda: self._submit_structural_decision(
@@ -865,7 +892,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             )
         )
         feedback_row.addWidget(self.accept_structural_button)
-        self.reject_structural_button = QPushButton("Отклонить")
+        self.reject_structural_button = QPushButton(tr("Отклонить"))
         self.reject_structural_button.setEnabled(False)
         self.reject_structural_button.clicked.connect(
             lambda: self._submit_structural_decision(
@@ -876,37 +903,37 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         structural_management_layout.addLayout(feedback_row)
 
         measurement_row = QHBoxLayout()
-        measurement_row.addWidget(QLabel("Фактический замер, мс: до"))
+        measurement_row.addWidget(QLabel(tr("Фактический замер, мс: до")))
         self.structural_before_spin = QDoubleSpinBox()
         self.structural_before_spin.setRange(0, 1_000_000_000)
         self.structural_before_spin.setDecimals(3)
         self.structural_before_spin.setSpecialValueText("—")
         self.structural_before_spin.setEnabled(False)
         measurement_row.addWidget(self.structural_before_spin)
-        measurement_row.addWidget(QLabel("после"))
+        measurement_row.addWidget(QLabel(tr("после")))
         self.structural_after_spin = QDoubleSpinBox()
         self.structural_after_spin.setRange(0, 1_000_000_000)
         self.structural_after_spin.setDecimals(3)
         self.structural_after_spin.setSpecialValueText("—")
         self.structural_after_spin.setEnabled(False)
         measurement_row.addWidget(self.structural_after_spin)
-        self.save_structural_measurement_button = QPushButton("Сохранить замер")
+        self.save_structural_measurement_button = QPushButton(tr("Сохранить замер"))
         self.save_structural_measurement_button.setEnabled(False)
         self.save_structural_measurement_button.clicked.connect(
             self._submit_structural_measurement
         )
         measurement_row.addWidget(self.save_structural_measurement_button)
-        self.validate_structural_button = QPushButton("Проверить автоматически")
+        self.validate_structural_button = QPushButton(tr("Проверить автоматически"))
         self.validate_structural_button.setEnabled(False)
         self.validate_structural_button.setToolTip(
-            "Выполняет исходный и пробный варианты внутри транзакции с полным откатом."
+            tr("Выполняет исходный и пробный варианты внутри транзакции с полным откатом.")
         )
         self.validate_structural_button.clicked.connect(
             self._start_structural_validation
         )
         measurement_row.addWidget(self.validate_structural_button)
         self.structural_feedback_status = QLabel(
-            "Сохраните анализ в историю, чтобы оставить обратную связь."
+            tr("Сохраните анализ в историю, чтобы оставить обратную связь.")
         )
         self.structural_feedback_status.setObjectName("mutedLabel")
         measurement_row.addWidget(self.structural_feedback_status, 2)
@@ -918,7 +945,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(page)
         self.analysis_scroll = scroll
-        self.tabs.addTab(scroll, "Анализ")
+        self.tabs.addTab(scroll, tr("Анализ"))
 
     def _metric_card(self, layout: QGridLayout, column: int, caption: str, value: str):
         box = QGroupBox(caption)
@@ -934,14 +961,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         page = QWidget()
         layout = QVBoxLayout(page)
         header = QHBoxLayout()
-        title = QLabel("История анализа")
+        title = QLabel(tr("История анализа"))
         title.setObjectName("pageTitle")
         header.addWidget(title)
         header.addStretch()
-        refresh = self.history_refresh_button = QPushButton("Обновить")
+        refresh = self.history_refresh_button = QPushButton(tr("Обновить"))
         refresh.clicked.connect(self._refresh_history)
         header.addWidget(refresh)
-        self.history_export_button = QPushButton("Экспорт CSV/JSON")
+        self.history_export_button = QPushButton(tr("Экспорт CSV/JSON"))
         self.history_export_button.setEnabled(False)
         self.history_export_button.clicked.connect(self._export_history)
         header.addWidget(self.history_export_button)
@@ -950,9 +977,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.history_table = QTableWidget(0, 12)
         self.history_table.setHorizontalHeaderLabels(
             [
-                "ID", "Время", "SQL", "ML-прогноз", "План",
-                "Рекомендация", "Q/Reward", "Факт до → после",
-                "Выигрыш", "Итог глубокого анализа", "Структурная ОС", "БД источника",
+                "ID", tr("Время"), "SQL", tr("ML-прогноз"), tr("План"),
+                tr("Рекомендация"), "Q/Reward", tr("Факт до → после"),
+                tr("Выигрыш"), tr("Итог глубокого анализа"), tr("Структурная ОС"), tr("БД источника"),
             ]
         )
         self.history_table.setAlternatingRowColors(True)
@@ -965,30 +992,30 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         header_view.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.history_table)
         decisions = QHBoxLayout()
-        self.history_accept_index_button = QPushButton("Принять индексный кандидат")
-        self.history_reject_index_button = QPushButton("Отклонить индексный кандидат")
+        self.history_accept_index_button = QPushButton(tr("Принять индексный кандидат"))
+        self.history_reject_index_button = QPushButton(tr("Отклонить индексный кандидат"))
         self.history_accept_index_button.clicked.connect(lambda: self._record_history_index_decision("accepted"))
         self.history_reject_index_button.clicked.connect(lambda: self._record_history_index_decision("rejected"))
         decisions.addWidget(self.history_accept_index_button)
         decisions.addWidget(self.history_reject_index_button)
-        self.history_index_decision_status = QLabel("Решение сохраняется в истории. Индексы применяются на вкладке «Анализ».")
+        self.history_index_decision_status = QLabel(tr("Решение сохраняется в истории. Индексы применяются на вкладке «Анализ»."))
         self.history_index_decision_status.setWordWrap(True)
         decisions.addWidget(self.history_index_decision_status, 1)
         layout.addLayout(decisions)
         self.history_candidate_details = QPlainTextEdit()
         self.history_candidate_details.setReadOnly(True)
-        self.history_candidate_details.setPlaceholderText("Выберите запись истории для просмотра индексных проб.")
+        self.history_candidate_details.setPlaceholderText(tr("Выберите запись истории для просмотра индексных проб."))
         self.history_candidate_details.setMaximumHeight(200)
         layout.addWidget(self.history_candidate_details)
         self.history_table.itemSelectionChanged.connect(self._show_history_candidate_details)
         self._sync_history_decision_controls()
-        journal_group = QGroupBox("Локальный журнал переписываний — без служебной схемы pqo")
+        journal_group = QGroupBox(tr("Локальный журнал переписываний — без служебной схемы pqo"))
         journal_layout = QVBoxLayout(journal_group)
         journal_controls = QHBoxLayout()
-        self.rewrite_journal_refresh_button = QPushButton("Обновить журнал")
+        self.rewrite_journal_refresh_button = QPushButton(tr("Обновить журнал"))
         self.rewrite_journal_refresh_button.clicked.connect(self._refresh_rewrite_journal)
         journal_controls.addWidget(self.rewrite_journal_refresh_button)
-        self.rewrite_journal_export_button = QPushButton("Экспорт журнала JSON/CSV")
+        self.rewrite_journal_export_button = QPushButton(tr("Экспорт журнала JSON/CSV"))
         self.rewrite_journal_export_button.clicked.connect(self._export_rewrite_journal)
         journal_controls.addWidget(self.rewrite_journal_export_button)
         journal_controls.addStretch()
@@ -999,8 +1026,8 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         journal_layout.addWidget(self.rewrite_journal_status)
         self.rewrite_journal_table = QTableWidget(0, 8)
         self.rewrite_journal_table.setHorizontalHeaderLabels([
-            "Время", "Проверка / вариант", "Правило", "Строки совпали", "До → после, мс",
-            "Выигрыш", "Применим", "Причина / этап",
+            tr("Время"), tr("Проверка / вариант"), tr("Правило"), tr("Строки совпали"), tr("До → после, мс"),
+            tr("Выигрыш"), tr("Применим"), tr("Причина / этап"),
         ])
         self.rewrite_journal_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.rewrite_journal_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -1008,7 +1035,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.rewrite_journal_table.setMinimumHeight(170)
         journal_layout.addWidget(self.rewrite_journal_table)
         layout.addWidget(journal_group)
-        self.tabs.addTab(page, "История")
+        self.tabs.addTab(page, tr("История"))
 
     def _rewrite_journal_directory(self):
         return ARTIFACT_ROOT / "rewrite-journal" if self.rewrite_journal_check.isChecked() else None
@@ -1024,34 +1051,31 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
     def _show_rewrite_journal(self, rows):
         self.rewrite_journal_refresh_button.setEnabled(True)
         self.rewrite_journal_table.setRowCount(len(rows))
-        states = {"completed": "завершено", "running": "не завершено", "failed": "ошибка",
-                  "unreadable": "повреждён файл", "pending": "ожидает", "not_checked": "не проверялся", "error": "ошибка"}
-        reasons = {"recommended": "выигрыш подтверждён", "no_candidates": "нет вариантов",
-                   "below_runtime_threshold": "ниже порога", "no_measured_improvement": "нет достаточного выигрыша",
-                   "improvement_too_small": "нет достаточного выигрыша", "result_mismatch": "строки различаются",
-                   "verification_failed": "проверка не завершена", "run_failed": "ошибка операции", "error": "ошибка"}
-        stages = {"baseline_probe": "исходный запрос", "equivalence": "сравнение строк", "measurement": "замеры",
-                  "estimated_plans": "EXPLAIN", "connection": "подключение", "validation": "валидация", "finished": "готово", "pending": "ожидание"}
+        states = {"completed": tr("завершено"), "running": tr("не завершено"), "failed": tr("ошибка"),
+                  "unreadable": tr("повреждён файл"), "pending": tr("ожидает"), "not_checked": tr("не проверялся"), "error": tr("ошибка")}
+        reasons = {"recommended": tr("выигрыш подтверждён"), "no_candidates": tr("нет вариантов"),
+                   "below_runtime_threshold": tr("ниже порога"), "no_measured_improvement": tr("нет достаточного выигрыша"),
+                   "improvement_too_small": tr("нет достаточного выигрыша"), "result_mismatch": tr("строки различаются"),
+                   "verification_failed": tr("проверка не завершена"), "run_failed": tr("ошибка операции"), "error": tr("ошибка")}
+        stages = {"baseline_probe": tr("исходный запрос"), "equivalence": tr("сравнение строк"), "measurement": tr("замеры"),
+                  "estimated_plans": "EXPLAIN", "connection": tr("подключение"), "validation": tr("валидация"), "finished": tr("готово"), "pending": tr("ожидание")}
         for index, row in enumerate(rows):
             before, after = row["baseline_time_ms"], row["rewritten_time_ms"]
             reason = row["rejection_reason"] or row["terminal_reason"] or "—"
-            reason = "тайм-аут" if (row.get("error") or {}).get("timed_out") else reasons.get(reason, reason)
+            reason = tr("тайм-аут") if (row.get("error") or {}).get("timed_out") else reasons.get(reason, reason)
             values = [row["started_at"] or "—", f"{states.get(row['status'], row['status'])} / {states.get(row['candidate_status'], row['candidate_status']) or '—'}",
                       row["rule_id"] or "—",
-                      "—" if row["equivalence"] is None else "да" if row["equivalence"] else "нет",
+                      "—" if row["equivalence"] is None else tr("да") if row["equivalence"] else tr("нет"),
                       f"{before:.2f} → {after:.2f}" if before is not None and after is not None else "—",
                       f"{row['improvement_ratio']:+.1%}" if row["improvement_ratio"] is not None else "—",
-                      "да" if row["accepted"] else "нет",
+                      tr("да") if row["accepted"] else tr("нет"),
                       f"{reason} / {stages.get(row.get('stage'), row.get('stage')) or '—'}"]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
-                item.setToolTip(f"ID: {row['run_id']}\nИсточник: {row.get('source')}\n"
-                                f"Исходный SQL:\n{row.get('original_sql') or '—'}\n\n"
-                                f"Вариант:\n{row.get('variant_sql') or '—'}\n\nОшибка: {row.get('error') or '—'}")
+                item.setToolTip(tr('ID: {0}\nИсточник: {1}\nИсходный SQL:\n{2}\n\nВариант:\n{3}\n\nОшибка: {4}', row['run_id'], row.get('source'), row.get('original_sql') or '—', row.get('variant_sql') or '—', row.get('error') or '—'))
                 self.rewrite_journal_table.setItem(index, column, item)
         self.rewrite_journal_status.setText(
-            f"Показано вариантов: {len(rows)} (последние 200 проверок). "
-            f"Планы и все прогоны — в JSON. Каталог: {ARTIFACT_ROOT / 'rewrite-journal'}"
+            tr('Показано вариантов: {0} (последние 200 проверок). Планы и все прогоны — в JSON. Каталог: {1}', len(rows), ARTIFACT_ROOT / 'rewrite-journal')
         )
 
     def _rewrite_journal_failed(self, message):
@@ -1060,7 +1084,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
     def _export_rewrite_journal(self):
         selected, _ = QFileDialog.getSaveFileName(
-            self, "Экспорт локального журнала", str(ARTIFACT_ROOT / "rewrite-journal-export.json"),
+            self, tr("Экспорт локального журнала"), str(ARTIFACT_ROOT / "rewrite-journal-export.json"),
             "JSON (*.json);;CSV (*.csv)",
         )
         if not selected:
@@ -1073,7 +1097,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
     def _rewrite_journal_exported(self, path):
         self.rewrite_journal_export_button.setEnabled(True)
-        self.rewrite_journal_status.setText(f"Экспорт сохранён: {path}")
+        self.rewrite_journal_status.setText(tr('Экспорт сохранён: {0}', path))
 
     def _rewrite_journal_export_failed(self, message):
         self.rewrite_journal_export_button.setEnabled(True)
@@ -1082,9 +1106,15 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
     def _build_settings_tab(self) -> None:
         page = self.settings_page = QWidget()
         layout = QVBoxLayout(page)
-        title = QLabel("Настройки")
+        title = QLabel(tr("Настройки"))
         title.setObjectName("pageTitle")
         layout.addWidget(title)
+        if not self._fixed_language:
+            language_row = QHBoxLayout()
+            language_row.addWidget(QLabel("Язык / Language"))
+            language_row.addWidget(self._language_selector())
+            language_row.addStretch()
+            layout.addLayout(language_row)
         self._build_profile_header(layout)
         form = self.settings_form = QFormLayout()
         self._advanced_settings_rows = []
@@ -1131,53 +1161,53 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 )
             )
         )
-        form.addRow("Хост", self.host_edit)
-        form.addRow("Порт", self.port_spin)
-        form.addRow("Исследуемая база", self.database_edit)
-        form.addRow("Пользователь", self.user_edit)
-        form.addRow("Пароль", self.password_edit)
-        self.allowed_schemas_edit.setPlaceholderText("Можно ввести имена через запятую")
-        form.addRow("Схемы для анализа", self.allowed_schemas_edit)
+        form.addRow(tr("Хост"), self.host_edit)
+        form.addRow(tr("Порт"), self.port_spin)
+        form.addRow(tr("Исследуемая база"), self.database_edit)
+        form.addRow(tr("Пользователь"), self.user_edit)
+        form.addRow(tr("Пароль"), self.password_edit)
+        self.allowed_schemas_edit.setPlaceholderText(tr("Можно ввести имена через запятую"))
+        form.addRow(tr("Схемы для анализа"), self.allowed_schemas_edit)
         self._advanced_settings_rows.append(form.rowCount())
-        form.addRow("Модель XGBoost", self._path_row(self.xgb_model_edit, False))
+        form.addRow(tr("Модель XGBoost"), self._path_row(self.xgb_model_edit, False))
         trial_actions = QHBoxLayout()
-        self.activate_trial_button = QPushButton("Подключить plan-v1")
-        self.restore_model_button = QPushButton("Вернуть прежние веса")
+        self.activate_trial_button = QPushButton(tr("Подключить plan-v1"))
+        self.restore_model_button = QPushButton(tr("Вернуть прежние веса"))
         self.activate_trial_button.clicked.connect(self._activate_model_trial)
         self.restore_model_button.clicked.connect(self._rollback_model_trial)
         trial_actions.addWidget(self.activate_trial_button)
         trial_actions.addWidget(self.restore_model_button)
         self._advanced_settings_rows.append(form.rowCount())
-        form.addRow("Смена модели", trial_actions)
+        form.addRow(tr("Смена модели"), trial_actions)
         self.trial_model_status = QLabel()
         self.trial_model_status.setWordWrap(True)
         self._advanced_settings_rows.append(form.rowCount())
-        form.addRow("Активная модель", self.trial_model_status)
+        form.addRow(tr("Активная модель"), self.trial_model_status)
         self.xgb_model_edit.textChanged.connect(self._refresh_trial_controls)
         self._refresh_trial_controls()
         self._advanced_settings_rows.append(form.rowCount())
-        form.addRow("Модель DQN", self._path_row(self.dqn_model_edit, False))
+        form.addRow(tr("Модель DQN"), self._path_row(self.dqn_model_edit, False))
         self._advanced_settings_rows.append(form.rowCount())
         form.addRow(
-            "Последовательная DQN",
+            tr("Последовательная DQN"),
             self._path_row(self.sequential_dqn_model_edit, False),
         )
         self._advanced_settings_rows.append(form.rowCount())
         form.addRow(
-            "Селектор стратегии",
+            tr("Селектор стратегии"),
             self._path_row(self.strategy_model_edit, False),
         )
         layout.addLayout(form)
 
         note = QLabel(
-            "Пароль используется только в памяти текущего процесса и не сохраняется."
+            tr("Пароль используется только в памяти текущего процесса и не сохраняется.")
         )
         note.setObjectName("mutedLabel")
         layout.addWidget(note)
         actions = QHBoxLayout()
-        save_button = QPushButton("Сохранить настройки")
+        save_button = QPushButton(tr("Сохранить настройки"))
         save_button.clicked.connect(self._save_settings)
-        home_button = QPushButton("К шагам проверки")
+        home_button = QPushButton(tr("К шагам проверки"))
         home_button.clicked.connect(self._workflow_show_home)
         actions.addWidget(save_button)
         actions.addWidget(home_button)
@@ -1187,7 +1217,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(page)
-        self.tabs.addTab(scroll, "Настройки")
+        self.tabs.addTab(scroll, tr("Настройки"))
         for editor in (self.host_edit, self.database_edit, self.user_edit,
                        self.password_edit, self.allowed_schemas_edit):
             editor.textChanged.connect(self._sync_history_decision_controls)
@@ -1206,24 +1236,24 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self.activate_trial_button.setEnabled(False)
             self.restore_model_button.setEnabled(False)
             self.trial_model_status.setText(
-                f"Запись отката повреждена: {exc}. Выбранные веса не изменены."
+                tr('Запись отката повреждена: {0}. Выбранные веса не изменены.', exc)
             )
             return
         available = (PROJECT_ROOT / "models/xgboost/trial/xgboost_query_time.joblib").is_file()
         self.activate_trial_button.setEnabled(not busy and available and not selected and not bundled)
         self.restore_model_button.setEnabled(not busy and selected)
         self.trial_model_status.setText(
-            "XGBoost plan-v1 активна. Прежние веса сохранены для отката. "
-            "Контроль: aviation/retail; точность на других БД не гарантирована."
+            tr("XGBoost plan-v1 активна. Прежние веса сохранены для отката. "
+            "Контроль: aviation/retail; точность на других БД не гарантирована.")
             if selected else
-            "XGBoost plan-v1 из комплекта поставки. Прежняя модель не переключалась; откат не требуется. "
-            "Контроль: aviation/retail; точность на других БД не гарантирована."
-            if bundled else f"Выбрана XGBoost: {current.name}. Смена модели доступна в расширенном режиме."
+            tr("XGBoost plan-v1 из комплекта поставки. Прежняя модель не переключалась; откат не требуется. "
+            "Контроль: aviation/retail; точность на других БД не гарантирована.")
+            if bundled else tr('Выбрана XGBoost: {0}. Смена модели доступна в расширенном режиме.', current.name)
         )
 
     def _switch_model_trial(self, restore=False):
         if self._active_workers or getattr(self, "_query_operation_active", False):
-            self.statusBar().showMessage("Дождитесь завершения текущей операции.")
+            self.statusBar().showMessage(tr("Дождитесь завершения текущей операции."))
             return
         try:
             current = Path(self.xgb_model_edit.text())
@@ -1243,9 +1273,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self.predicted_value.setText("—")
             self._refresh_calibration_status()
             self._refresh_trial_controls()
-            self.statusBar().showMessage("Модель изменена. Запустите новый быстрый прогноз.")
+            self.statusBar().showMessage(tr("Модель изменена. Запустите новый быстрый прогноз."))
         except Exception as exc:
-            QMessageBox.warning(self, "Переключение модели", str(exc))
+            QMessageBox.warning(self, tr("Переключение модели"), str(exc))
 
     def _activate_model_trial(self):
         self._switch_model_trial()
@@ -1257,15 +1287,15 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         page = self.experiments_page = QWidget()
         layout = QVBoxLayout(page)
         header = QHBoxLayout()
-        title = QLabel("Эксперименты")
+        title = QLabel(tr("Эксперименты"))
         title.setObjectName("pageTitle")
         header.addWidget(title)
         header.addStretch()
-        self.load_experiments_button = QPushButton("Загрузить и пересчитать")
+        self.load_experiments_button = QPushButton(tr("Загрузить и пересчитать"))
         self.load_experiments_button.setObjectName("primaryButton")
         self.load_experiments_button.clicked.connect(self._load_experiments)
         header.addWidget(self.load_experiments_button)
-        self.experiment_export_button = QPushButton("Экспорт CSV/JSON")
+        self.experiment_export_button = QPushButton(tr("Экспорт CSV/JSON"))
         self.experiment_export_button.setEnabled(False)
         self.experiment_export_button.clicked.connect(self._export_experiments)
         header.addWidget(self.experiment_export_button)
@@ -1286,7 +1316,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         layout.addLayout(charts)
 
         self.experiment_table = QTableWidget(0, 2)
-        self.experiment_table.setHorizontalHeaderLabels(["Метрика", "Значение"])
+        self.experiment_table.setHorizontalHeaderLabels([tr("Метрика"), tr("Значение")])
         self.experiment_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.experiment_table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.Stretch
@@ -1296,12 +1326,12 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         )
         self.experiment_table.setMaximumHeight(190)
         layout.addWidget(self.experiment_table)
-        self.tabs.insertTab(2, page, "Эксперименты")
+        self.tabs.insertTab(2, page, tr("Эксперименты"))
 
     def _build_training_tab(self) -> None:
         page = QWidget()
         layout = QVBoxLayout(page)
-        title = QLabel("Обучение моделей")
+        title = QLabel(tr("Обучение моделей"))
         title.setObjectName("pageTitle")
         layout.addWidget(title)
 
@@ -1313,19 +1343,19 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.xgb_output_edit = QLineEdit(
             str(ARTIFACT_ROOT / "models" / "desktop_xgboost")
         )
-        self.xgb_tune_check = QCheckBox("Подбирать гиперпараметры")
+        self.xgb_tune_check = QCheckBox(tr("Подбирать гиперпараметры"))
         self.xgb_tune_check.setChecked(True)
-        xgb_form.addRow("Датасет", self._path_row(self.xgb_dataset_edit, False))
-        xgb_form.addRow("Каталог результата", self._path_row(self.xgb_output_edit, True))
+        xgb_form.addRow(tr("Датасет"), self._path_row(self.xgb_dataset_edit, False))
+        xgb_form.addRow(tr("Каталог результата"), self._path_row(self.xgb_output_edit, True))
         xgb_form.addRow("", self.xgb_tune_check)
-        self.xgb_train_button = QPushButton("Обучить XGBoost")
+        self.xgb_train_button = QPushButton(tr("Обучить XGBoost"))
         self.xgb_train_button.clicked.connect(self._start_xgb_training)
         xgb_form.addRow("", self.xgb_train_button)
         self.xgb_progress = QProgressBar()
         self.xgb_progress.setRange(0, 100)
         self.xgb_progress.setValue(0)
-        xgb_form.addRow("Прогресс", self.xgb_progress)
-        self.promote_xgb_button = QPushButton("Назначить кандидата основным")
+        xgb_form.addRow(tr("Прогресс"), self.xgb_progress)
+        self.promote_xgb_button = QPushButton(tr("Назначить кандидата основным"))
         self.promote_xgb_button.setEnabled(False)
         self.promote_xgb_button.clicked.connect(
             lambda: self._promote_candidate("xgboost")
@@ -1346,19 +1376,19 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.dqn_epochs_spin.setValue(2000)
         self.dqn_split_combo = QComboBox()
         self.dqn_split_combo.addItem("Parameter holdout", "parameter")
-        self.dqn_split_combo.addItem("Stress: новые шаблоны", "unseen-template")
-        dqn_form.addRow("Опыт JSONL", self._path_row(self.dqn_dataset_edit, False))
-        dqn_form.addRow("Каталог результата", self._path_row(self.dqn_output_edit, True))
-        dqn_form.addRow("Эпохи", self.dqn_epochs_spin)
-        dqn_form.addRow("Режим оценки", self.dqn_split_combo)
-        self.dqn_train_button = QPushButton("Обучить DQN")
+        self.dqn_split_combo.addItem(tr("Stress: новые шаблоны"), "unseen-template")
+        dqn_form.addRow(tr("Опыт JSONL"), self._path_row(self.dqn_dataset_edit, False))
+        dqn_form.addRow(tr("Каталог результата"), self._path_row(self.dqn_output_edit, True))
+        dqn_form.addRow(tr("Эпохи"), self.dqn_epochs_spin)
+        dqn_form.addRow(tr("Режим оценки"), self.dqn_split_combo)
+        self.dqn_train_button = QPushButton(tr("Обучить DQN"))
         self.dqn_train_button.clicked.connect(self._start_dqn_training)
         dqn_form.addRow("", self.dqn_train_button)
         self.dqn_progress = QProgressBar()
         self.dqn_progress.setRange(0, 100)
         self.dqn_progress.setValue(0)
-        dqn_form.addRow("Прогресс", self.dqn_progress)
-        self.promote_dqn_button = QPushButton("Назначить кандидата основным")
+        dqn_form.addRow(tr("Прогресс"), self.dqn_progress)
+        self.promote_dqn_button = QPushButton(tr("Назначить кандидата основным"))
         self.promote_dqn_button.setEnabled(False)
         self.promote_dqn_button.clicked.connect(
             lambda: self._promote_candidate("dqn")
@@ -1368,29 +1398,29 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
         self.training_log = QPlainTextEdit()
         self.training_log.setReadOnly(True)
-        self.training_log.setPlaceholderText("Здесь появятся метрики обучения.")
+        self.training_log.setPlaceholderText(tr("Здесь появятся метрики обучения."))
         layout.addWidget(self.training_log)
         self.training_page = QScrollArea()
         self.training_page.setWidgetResizable(True)
         self.training_page.setFrameShape(QFrame.Shape.NoFrame)
         self.training_page.setWidget(page)
-        self.tabs.addTab(self.training_page, "Обучение")
+        self.tabs.addTab(self.training_page, tr("Обучение"))
 
     def _path_row(self, editor: QLineEdit, directory: bool) -> QWidget:
         widget = QWidget()
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(editor)
-        button = QPushButton("Обзор…")
+        button = QPushButton(tr("Обзор…"))
         button.clicked.connect(lambda: self._choose_path(editor, directory))
         layout.addWidget(button)
         return widget
 
     def _choose_path(self, editor: QLineEdit, directory: bool) -> None:
         if directory:
-            selected = QFileDialog.getExistingDirectory(self, "Выберите каталог")
+            selected = QFileDialog.getExistingDirectory(self, tr("Выберите каталог"))
         else:
-            selected, _ = QFileDialog.getOpenFileName(self, "Выберите файл")
+            selected, _ = QFileDialog.getOpenFileName(self, tr("Выберите файл"))
         if selected:
             editor.setText(selected)
 
@@ -1426,7 +1456,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.rollback_indexes_button.setEnabled(False)
         if not target.is_file():
             self.index_management_status.setText(
-                "Сначала выполните глубокий анализ индексов."
+                tr("Сначала выполните глубокий анализ индексов.")
             )
             return
         try:
@@ -1435,20 +1465,18 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             identity = f"{settings.host.lower()}:{settings.port}/{settings.dbname}"
             if deployment.database_identity != identity:
                 self.index_management_status.setText(
-                    "Есть применённый план для другой БД; переключите настройки для отката."
+                    tr("Есть применённый план для другой БД; переключите настройки для отката.")
                 )
                 return
         except Exception as exc:
             self.index_management_status.setText(
-                f"Не удалось прочитать журнал индексов: {type(exc).__name__}: {exc}"
+                tr('Не удалось прочитать журнал индексов: {0}: {1}', type(exc).__name__, exc)
             )
             return
         self.managed_index_deployment = deployment
         self.rollback_indexes_button.setEnabled(True)
         self.index_management_status.setText(
-            f"Применено индексов: {len(deployment.indexes)}; "
-            f"замер {deployment.baseline_time_ms:.2f} → "
-            f"{deployment.indexed_time_ms:.2f} мс. Можно откатить."
+            tr('Применено индексов: {0}; замер {1:.2f} → {2:.2f} мс. Можно откатить.', len(deployment.indexes), deployment.baseline_time_ms, deployment.indexed_time_ms)
         )
 
     def _refresh_calibration_status(self) -> None:
@@ -1456,30 +1484,26 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             path = self._calibration_path()
             if not path.is_file():
                 self.calibration_status.setText(
-                    "Автокалибровка: профиль создастся при первом анализе"
+                    tr("Автокалибровка: профиль создастся при первом анализе")
                 )
                 return
             profile = load_profile(path)
         except Exception as exc:
-            self.calibration_status.setText(f"Калибровка недоступна: {exc}")
+            self.calibration_status.setText(tr('Калибровка недоступна: {0}', exc))
             return
         state = (
-            "активна, MAE улучшена"
+            tr("активна, MAE улучшена")
             if profile.improves_mae
             else (
-                "общая MAE улучшена недостаточно; точечная автокалибровка активна"
+                tr("общая MAE улучшена недостаточно; точечная автокалибровка активна")
                 if profile.ready
                 else (
-                    "точечная автокалибровка активна; для общего профиля нужно "
-                    f"{MINIMUM_ACTIVE_SAMPLES} разных SQL"
+                    tr('точечная автокалибровка активна; для общего профиля нужно {0} разных SQL', MINIMUM_ACTIVE_SAMPLES)
                 )
             )
         )
         self.calibration_status.setText(
-            f"Калибровка: {profile.unique_query_count} SQL / "
-            f"{profile.sample_count} измер., "
-            f"{profile.seen_shape_count} шабл., "
-            f"{profile.active_segment_count} активн. групп ({state})"
+            tr('Калибровка: {0} SQL / {1} измер., {2} шабл., {3} активн. групп ({4})', profile.unique_query_count, profile.sample_count, profile.seen_shape_count, profile.active_segment_count, state)
         )
 
     def _start_calibration(self) -> None:
@@ -1488,28 +1512,28 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         sql_text = self.sql_editor.toPlainText().strip()
         model_path = Path(self.xgb_model_edit.text())
         if not sql_text:
-            QMessageBox.warning(self, "Нет SQL", "Введите SELECT или WITH-запрос.")
+            QMessageBox.warning(self, tr("Нет SQL"), tr("Введите SELECT или WITH-запрос."))
             return
         if not model_path.is_file():
             QMessageBox.warning(
                 self,
-                "Модель не найдена",
-                "Проверьте путь к XGBoost-модели.",
+                tr("Модель не найдена"),
+                tr("Проверьте путь к XGBoost-модели."),
             )
             return
         answer = QMessageBox.question(
             self,
-            "Выполнить запрос для калибровки?",
-            "PostgreSQL реально выполнит этот SELECT через EXPLAIN ANALYZE: "
+            tr("Выполнить запрос для калибровки?"),
+            tr("PostgreSQL реально выполнит этот SELECT через EXPLAIN ANALYZE: "
             "один прогревочный запуск и пять измерений. В профиль попадут "
             "медиана и диапазон. Все запуски read-only и ограничены таймаутом. "
-            "Продолжить?",
+            "Продолжить?"),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         profile_path = self._calibration_path()
         self.calibrate_button.setEnabled(False)
-        self.statusBar().showMessage("Измерение запроса для калибровки…")
+        self.statusBar().showMessage(tr("Измерение запроса для калибровки…"))
         worker = Worker(
             calibrate_query,
             sql_text,
@@ -1527,12 +1551,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.calibrate_button.setEnabled(True)
         self._refresh_calibration_status()
         self.statusBar().showMessage(
-            "Калибровочное измерение добавлено: "
-            f"прогноз {result.observation.predicted_time_ms:.2f} мс, "
-            f"медиана {result.observation.actual_time_ms:.2f} мс "
-            f"из {result.observation.measurement_count} замеров "
-            f"({result.observation.actual_min_time_ms:.2f}–"
-            f"{result.observation.actual_max_time_ms:.2f} мс)"
+            tr('Калибровочное измерение добавлено: прогноз {0:.2f} мс, медиана {1:.2f} мс из {2} замеров ({3:.2f}–{4:.2f} мс)', result.observation.predicted_time_ms, result.observation.actual_time_ms, result.observation.measurement_count, result.observation.actual_min_time_ms, result.observation.actual_max_time_ms)
         )
 
     def _start_batch_calibration(self) -> None:
@@ -1540,16 +1559,16 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         selected, _ = QFileDialog.getOpenFileName(
             self,
-            "Выберите набор запросов для калибровки",
+            tr("Выберите набор запросов для калибровки"),
             str(PROJECT_ROOT / "examples"),
-            "SQL workload (*.sql *.txt);;Все файлы (*)",
+            tr("SQL workload (*.sql *.txt);;Все файлы (*)"),
         )
         if not selected:
             return
         model_path = Path(self.xgb_model_edit.text())
         if not model_path.is_file():
             QMessageBox.warning(
-                self, "Модель не найдена", "Проверьте путь к XGBoost-модели."
+                self, tr("Модель не найдена"), tr("Проверьте путь к XGBoost-модели.")
             )
             return
         try:
@@ -1558,23 +1577,20 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             )
         except Exception as exc:
             QMessageBox.warning(
-                self, "Неверный набор SQL", f"{type(exc).__name__}: {exc}"
+                self, tr("Неверный набор SQL"), f"{type(exc).__name__}: {exc}"
             )
             return
         answer = QMessageBox.question(
             self,
-            "Запустить пакетную калибровку?",
-            f"Будут последовательно выполнены {len(queries)} read-only запросов "
-            "через EXPLAIN ANALYZE. Для каждого: один прогрев и пять измерений; "
-            "операция может занять заметное время. Каждый запуск ограничен "
-            "statement_timeout. Продолжить?",
+            tr("Запустить пакетную калибровку?"),
+            tr('Будут последовательно выполнены {0} read-only запросов через EXPLAIN ANALYZE. Для каждого: один прогрев и пять измерений; операция может занять заметное время. Каждый запуск ограничен statement_timeout. Продолжить?', len(queries)),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         self.calibrate_button.setEnabled(False)
         self.batch_calibrate_button.setEnabled(False)
         self.statusBar().showMessage(
-            f"Пакетная калибровка: выполняются {len(queries)} запросов…"
+            tr('Пакетная калибровка: выполняются {0} запросов…', len(queries))
         )
         worker = Worker(
             calibrate_workload,
@@ -1592,11 +1608,11 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.batch_calibrate_button.setEnabled(True)
         self._refresh_calibration_status()
         if result.profile.improves_mae:
-            verdict = "профиль активирован"
+            verdict = tr("профиль активирован")
         else:
             verdict = (
-                "общий профиль не активирован: MAE не улучшена; "
-                "точечные устойчивые замеры всё равно применяются"
+                tr("общий профиль не активирован: MAE не улучшена; "
+                "точечные устойчивые замеры всё равно применяются")
             )
         improvement = (
             "—"
@@ -1605,14 +1621,10 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         )
         QMessageBox.information(
             self,
-            "Пакетная калибровка завершена",
-            f"Добавлено запросов: {result.added_query_count}\n"
-            f"Разных SQL в профиле: {result.profile.unique_query_count}\n"
-            f"MAE до: {result.base_mae_ms:.2f} мс\n"
-            f"MAE после: {result.calibrated_mae_ms:.2f} мс\n"
-            f"Изменение MAE: {improvement}\n\n{verdict}.",
+            tr("Пакетная калибровка завершена"),
+            tr('Добавлено запросов: {0}\nРазных SQL в профиле: {1}\nMAE до: {2:.2f} мс\nMAE после: {3:.2f} мс\nИзменение MAE: {4}\n\n{5}.', result.added_query_count, result.profile.unique_query_count, result.base_mae_ms, result.calibrated_mae_ms, improvement, verdict),
         )
-        self.statusBar().showMessage(f"Пакетная калибровка завершена: {verdict}")
+        self.statusBar().showMessage(tr('Пакетная калибровка завершена: {0}', verdict))
 
     def _batch_calibration_failed(self, message: str) -> None:
         self.calibrate_button.setEnabled(True)
@@ -1625,7 +1637,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         sql_text = self.sql_editor.toPlainText().strip()
         if not sql_text:
-            QMessageBox.warning(self, "Нет SQL", "Введите SQL-запрос.")
+            QMessageBox.warning(self, tr("Нет SQL"), tr("Введите SQL-запрос."))
             return
         xgb_path = Path(self.xgb_model_edit.text())
         dqn_path = Path(self.dqn_model_edit.text())
@@ -1636,7 +1648,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             or not strategy_path.is_file()
         ):
             QMessageBox.warning(
-                self, "Модель не найдена", "Проверьте пути к моделям в настройках."
+                self, tr("Модель не найдена"), tr("Проверьте пути к моделям в настройках.")
             )
             return
 
@@ -1644,7 +1656,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.apply_indexes_button.setEnabled(False)
         self._set_query_actions_enabled(False)
         self._reset_structural_feedback()
-        self.statusBar().showMessage("Строю план и рассчитываю ML-прогноз…")
+        self.statusBar().showMessage(tr("Строю план и рассчитываю ML-прогноз…"))
         worker = Worker(
             analyze_query,
             sql_text,
@@ -1669,9 +1681,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.predicted_value.setToolTip(_prediction_tooltip(prediction))
         self.cost_value.setText(f"{prediction.estimated_total_cost:,.2f}")
         self.rows_value.setText(f"{prediction.estimated_plan_rows:,.0f}")
-        self.node_value.setText(f"{prediction.root_node_type}\n{prediction.plan_node_count} узл.")
-        self.recommendation_text.setPlainText("Прогноз готов. Рассчитываю предварительные рекомендации…")
-        self.statusBar().showMessage(f"Прогноз получен за {latency_ms:.0f} мс; рассчитываются рекомендации…")
+        self.node_value.setText(tr('{0}\n{1} узл.', prediction.root_node_type, prediction.plan_node_count))
+        self.recommendation_text.setPlainText(tr("Прогноз готов. Рассчитываю предварительные рекомендации…"))
+        self.statusBar().showMessage(tr('Прогноз получен за {0:.0f} мс; рассчитываются рекомендации…', latency_ms))
 
     def _start_rewrite_control_measurement(self) -> None:
         """Measure only after an explicit apply/rollback action."""
@@ -1687,14 +1699,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self.rewrite_measurement_operation = None
             QMessageBox.warning(
                 self,
-                "Контрольный замер не запущен",
-                "Проверьте SQL и пути к моделям в настройках.",
+                tr("Контрольный замер не запущен"),
+                tr("Проверьте SQL и пути к моделям в настройках."),
             )
             return
         self._set_query_actions_enabled(False)
         self._reset_structural_feedback()
         self.statusBar().showMessage(
-            "Контрольный замер после изменения SQL…"
+            tr("Контрольный замер после изменения SQL…")
         )
         worker = Worker(
             analyze_query_adaptive,
@@ -1726,17 +1738,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         observation = analysis.calibration_observation
         if observation is not None:
             prediction_text += (
-                f"\nконтрольный замер: {observation.actual_time_ms:.2f} мс"
-                f"\n{observation.measurement_count} замеров: "
-                f"{observation.actual_min_time_ms:.2f}–"
-                f"{observation.actual_max_time_ms:.2f} мс"
+                tr('\nконтрольный замер: {0:.2f} мс\n{1} замеров: {2:.2f}–{3:.2f} мс', observation.actual_time_ms, observation.measurement_count, observation.actual_min_time_ms, observation.actual_max_time_ms)
             )
         self.predicted_value.setText(prediction_text)
         self.predicted_value.setToolTip(_prediction_tooltip(prediction))
         self.cost_value.setText(f"{prediction.estimated_total_cost:,.2f}")
         self.rows_value.setText(f"{prediction.estimated_plan_rows:,.0f}")
         self.node_value.setText(
-            f"{prediction.root_node_type}\n{prediction.plan_node_count} узл."
+            tr('{0}\n{1} узл.', prediction.root_node_type, prediction.plan_node_count)
         )
         strategy = analysis.strategy_prediction
         strategy_prefers_noop = (
@@ -1751,59 +1760,58 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             None,
         )
         lines = [
-            "ПРЕДВАРИТЕЛЬНЫЙ АНАЛИЗ — кандидаты ещё не проверены фактически.",
-            "Окончательное решение формируется глубоким анализом или проверкой SQL.",
+            tr("ПРЕДВАРИТЕЛЬНЫЙ АНАЛИЗ — кандидаты ещё не проверены фактически."),
+            tr("Окончательное решение формируется глубоким анализом или проверкой SQL."),
         ]
         if strategy_prefers_noop:
             noop_probability = strategy["probabilities"]["NOOP"] * 100
             lines.extend(
                 (
                     "",
-                    "ОБЫЧНЫЙ ИНДЕКС ПРЕДВАРИТЕЛЬНО НЕ РЕКОМЕНДУЕТСЯ.",
-                    f"Модель выбора стратегии предпочла не менять индексы "
-                    f"({noop_probability:.1f}%).",
+                    tr("ОБЫЧНЫЙ ИНДЕКС ПРЕДВАРИТЕЛЬНО НЕ РЕКОМЕНДУЕТСЯ."),
+                    tr('Модель выбора стратегии предпочла не менять индексы ({0:.1f}%).', noop_probability),
                 )
             )
             if high_priority_structural is not None:
                 lines.extend(
                     (
-                        "ПРИОРИТЕТНОЕ НАПРАВЛЕНИЕ: структурная проверка запроса.",
-                        f"Причина: {high_priority_structural.title}.",
+                        tr("ПРИОРИТЕТНОЕ НАПРАВЛЕНИЕ: структурная проверка запроса."),
+                        tr('Причина: {0}.', high_priority_structural.title),
                     )
                 )
-            lines.extend(("", "СЛАБЫЙ ИНДЕКСНЫЙ КАНДИДАТ — только справочно:"))
+            lines.extend(("", tr("СЛАБЫЙ ИНДЕКСНЫЙ КАНДИДАТ — только справочно:")))
         else:
-            lines.extend(("", "ИНДЕКСНЫЙ КАНДИДАТ:"))
+            lines.extend(("", tr("ИНДЕКСНЫЙ КАНДИДАТ:")))
         recommendation = analysis.recommendation
         if recommendation is None:
             lines.append(
-                "Не оценивался: ML-прогноз ниже заданного порога."
+                tr("Не оценивался: ML-прогноз ниже заданного порога.")
             )
         elif recommendation.action.kind is IndexActionKind.NOOP:
             lines.extend(
                 (
-                    "Быстрая индексная модель не выбрала убедительный кандидат.",
-                    "Это не запрет на оптимизацию: глубокий анализ проверяет "
-                    "кандидаты фактическими замерами.",
-                    f"Оценка действия: {recommendation.predicted_reward:.4f}",
+                    tr("Быстрая индексная модель не выбрала убедительный кандидат."),
+                    tr("Это не запрет на оптимизацию: глубокий анализ проверяет "
+                    "кандидаты фактическими замерами."),
+                    tr('Оценка действия: {0:.4f}', recommendation.predicted_reward),
                 )
             )
         else:
             lines.extend(
                 (
                     _format_index_action(recommendation.action),
-                    f"ML-оценка улучшения: {recommendation.predicted_reward:.4f}",
-                    f"Рассмотрено кандидатов: {recommendation.candidate_count}",
-                    "Для решения нажмите «Глубокий анализ индексов»: только он "
-                    "создаёт пробный индекс, измеряет эффект и выполняет ROLLBACK.",
+                    tr('ML-оценка улучшения: {0:.4f}', recommendation.predicted_reward),
+                    tr('Рассмотрено кандидатов: {0}', recommendation.candidate_count),
+                    tr("Для решения нажмите «Глубокий анализ индексов»: только он "
+                    "создаёт пробный индекс, измеряет эффект и выполняет ROLLBACK."),
                 )
             )
         if strategy is not None:
             selected = strategy["strategy"]
             titles = {
-                "NOOP": "модель не выбрала приоритетное направление",
-                "CREATE_INDEX": "сначала проверить индекс",
-                "REWRITE_QUERY": "сначала проверить переписывание SQL",
+                "NOOP": tr("модель не выбрала приоритетное направление"),
+                "CREATE_INDEX": tr("сначала проверить индекс"),
+                "REWRITE_QUERY": tr("сначала проверить переписывание SQL"),
             }
             probabilities = strategy["probabilities"]
             probability_text = ", ".join(
@@ -1813,9 +1821,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             lines.extend(
                 (
                     "",
-                    "ML-НАВИГАЦИЯ (справочно, не итоговая рекомендация):",
+                    tr("ML-НАВИГАЦИЯ (справочно, не итоговая рекомендация):"),
                     f"{titles[selected]} ({probabilities[selected] * 100:.1f}%).",
-                    f"Вероятности: {probability_text}.",
+                    tr('Вероятности: {0}.', probability_text),
                 )
             )
         if rewrite_operation is None:
@@ -1836,20 +1844,18 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 else prediction.predicted_time_ms
             )
             if rewrite_operation == "apply":
-                heading = "ПЕРЕПИСЫВАНИЕ ПРИМЕНЕНО К ТЕКСТУ SQL"
-                state = "В редакторе находится проверенный переписанный вариант."
-                action = "Для возврата нажмите «Вернуть исходный SQL и измерить»."
+                heading = tr("ПЕРЕПИСЫВАНИЕ ПРИМЕНЕНО К ТЕКСТУ SQL")
+                state = tr("В редакторе находится проверенный переписанный вариант.")
+                action = tr("Для возврата нажмите «Вернуть исходный SQL и измерить».")
                 self.rewrite_management_status.setText(
-                    f"Переписанный SQL применён. Контрольная медиана: "
-                    f"{actual_time:.2f} мс. Исходный текст сохранён для возврата."
+                    tr('Переписанный SQL применён. Контрольная медиана: {0:.2f} мс. Исходный текст сохранён для возврата.', actual_time)
                 )
             else:
-                heading = "ИСХОДНЫЙ SQL ВОССТАНОВЛЕН"
-                state = "В редактор возвращён первоначальный текст запроса."
-                action = "Проверенный вариант можно применить повторно."
+                heading = tr("ИСХОДНЫЙ SQL ВОССТАНОВЛЕН")
+                state = tr("В редактор возвращён первоначальный текст запроса.")
+                action = tr("Проверенный вариант можно применить повторно.")
                 self.rewrite_management_status.setText(
-                    f"Исходный SQL восстановлен. Контрольная медиана: "
-                    f"{actual_time:.2f} мс."
+                    tr('Исходный SQL восстановлен. Контрольная медиана: {0:.2f} мс.', actual_time)
                 )
             verified_pair = ""
             if (
@@ -1857,16 +1863,10 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 and self.verified_rewrite_candidate_ms is not None
             ):
                 verified_pair = (
-                    "\nРанее подтверждённое сравнение: "
-                    f"{self.verified_rewrite_baseline_ms:.2f} → "
-                    f"{self.verified_rewrite_candidate_ms:.2f} мс."
+                    tr('\nРанее подтверждённое сравнение: {0:.2f} → {1:.2f} мс.', self.verified_rewrite_baseline_ms, self.verified_rewrite_candidate_ms)
                 )
             self.recommendation_text.setPlainText(
-                f"{heading}\n{state}\n"
-                f"Контрольный фактический замер: {actual_time:.2f} мс."
-                f"{verified_pair}\n{action}\n\n"
-                "Структурные гипотезы здесь не выводятся: это отдельный результат "
-                "управления переписыванием."
+                tr('{0}\n{1}\nКонтрольный фактический замер: {2:.2f} мс.{3}\n{4}\n\nСтруктурные гипотезы здесь не выводятся: это отдельный результат управления переписыванием.', heading, state, actual_time, verified_pair, action)
             )
             self.rewrite_measurement_operation = None
             self._reset_structural_feedback()
@@ -1874,14 +1874,13 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.analyze_button.setEnabled(not self._active_workers)
         self._refresh_calibration_status()
         status_prefix = (
-            "Контрольный замер SQL завершён"
+            tr("Контрольный замер SQL завершён")
             if rewrite_operation is not None
-            else "Быстрый ML-прогноз завершён"
+            else tr("Быстрый ML-прогноз завершён")
         )
         self.statusBar().showMessage(
-            f"{status_prefix} · запись #{analysis.query_run_id or 'не сохранена'}"
-            + (f" · расчёт прогноза {analysis.prediction_latency_ms:.0f} мс; "
-               f"весь анализ {analysis.analysis_latency_ms:.0f} мс"
+            tr('{0} · запись #{1}', status_prefix, analysis.query_run_id or tr('не сохранена'))
+            + (tr(' · расчёт прогноза {0:.0f} мс; весь анализ {1:.0f} мс', analysis.prediction_latency_ms, analysis.analysis_latency_ms)
                if analysis.prediction_latency_ms is not None else "")
         )
         self._show_persistence_error(analysis.persistence_error)
@@ -1899,7 +1898,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.structural_after_spin.setEnabled(False)
         self.structural_feedback_note.clear()
         self.structural_feedback_status.setText(
-            "Сохраните анализ в историю, чтобы оставить обратную связь."
+            tr("Сохраните анализ в историю, чтобы оставить обратную связь.")
         )
 
     def _configure_structural_feedback(self, recommendations) -> None:
@@ -1918,16 +1917,16 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if persisted:
             self.structural_recommendation_combo.setEnabled(True)
             self.structural_feedback_status.setText(
-                "Выберите рекомендацию и зафиксируйте решение."
+                tr("Выберите рекомендацию и зафиксируйте решение.")
             )
             self._sync_structural_feedback_controls()
         elif recommendations:
             self.structural_feedback_status.setText(
-                "Рекомендации не сохранены: включите «Сохранять в историю pqo»."
+                tr("Рекомендации не сохранены: включите «Сохранять в историю pqo».")
             )
         else:
             self.structural_feedback_status.setText(
-                "Для этого запроса структурных рекомендаций нет."
+                tr("Для этого запроса структурных рекомендаций нет.")
             )
 
     def _selected_structural_recommendation_id(self) -> int | None:
@@ -1968,9 +1967,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         )
         if available:
             labels = {
-                "proposed": "Решение ещё не принято.",
-                "accepted": "Рекомендация принята; можно сохранить независимый замер.",
-                "rejected": "Рекомендация отклонена.",
+                "proposed": tr("Решение ещё не принято."),
+                "accepted": tr("Рекомендация принята; можно сохранить независимый замер."),
+                "rejected": tr("Рекомендация отклонена."),
             }
             self.structural_feedback_status.setText(labels[status])
 
@@ -1982,7 +1981,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.reject_structural_button.setEnabled(False)
         self.save_structural_measurement_button.setEnabled(False)
         self.validate_structural_button.setEnabled(False)
-        self.structural_feedback_status.setText("Сохраняю решение…")
+        self.structural_feedback_status.setText(tr("Сохраняю решение…"))
         worker = Worker(
             record_recommendation_decision,
             recommendation_id,
@@ -1998,7 +1997,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.structural_feedback_state[update.recommendation_id] = update.status
         self._sync_structural_feedback_controls()
         self.statusBar().showMessage(
-            f"Обратная связь по рекомендации #{update.recommendation_id} сохранена"
+            tr('Обратная связь по рекомендации #{0} сохранена', update.recommendation_id)
         )
 
     def _submit_structural_measurement(self) -> None:
@@ -2010,12 +2009,12 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if before <= 0:
             QMessageBox.warning(
                 self,
-                "Некорректный замер",
-                "Фактическое время до оптимизации должно быть больше нуля.",
+                tr("Некорректный замер"),
+                tr("Фактическое время до оптимизации должно быть больше нуля."),
             )
             return
         self.save_structural_measurement_button.setEnabled(False)
-        self.structural_feedback_status.setText("Сохраняю фактический результат…")
+        self.structural_feedback_status.setText(tr("Сохраняю фактический результат…"))
         worker = Worker(
             record_recommendation_measurement,
             recommendation_id,
@@ -2030,18 +2029,18 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
     def _structural_measurement_saved(self, update) -> None:
         outcome_labels = {
-            "improved": "улучшение",
-            "unchanged": "без существенного изменения",
-            "regressed": "ухудшение",
+            "improved": tr("улучшение"),
+            "unchanged": tr("без существенного изменения"),
+            "regressed": tr("ухудшение"),
         }
         ratio = update.measured_improvement_ratio or 0.0
         outcome = outcome_labels[update.measurement_outcome.value]
         self.structural_feedback_status.setText(
-            f"Замер сохранён: {outcome}, эффект {ratio:+.1%}."
+            tr('Замер сохранён: {0}, эффект {1:+.1%}.', outcome, ratio)
         )
         self.save_structural_measurement_button.setEnabled(True)
         self.statusBar().showMessage(
-            f"Фактический эффект рекомендации #{update.recommendation_id} сохранён"
+            tr('Фактический эффект рекомендации #{0} сохранён', update.recommendation_id)
         )
 
     def _start_structural_validation(self) -> None:
@@ -2050,11 +2049,11 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         answer = QMessageBox.question(
             self,
-            "Запустить автоматическую проверку?",
-            "PostgreSQL реально выполнит исходный и пробный варианты через "
+            tr("Запустить автоматическую проверку?"),
+            tr("PostgreSQL реально выполнит исходный и пробный варианты через "
             "EXPLAIN ANALYZE. Для materialized view временно создаст отдельную "
             "схему. Транзакция будет полностью откачена, но тяжёлый запрос может "
-            "работать до установленного statement_timeout.",
+            "работать до установленного statement_timeout."),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -2063,7 +2062,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.reject_structural_button.setEnabled(False)
         self.save_structural_measurement_button.setEnabled(False)
         self.structural_feedback_status.setText(
-            "Выполняю изолированную фактическую проверку…"
+            tr("Выполняю изолированную фактическую проверку…")
         )
         worker = Worker(
             validate_and_save_structural_recommendation,
@@ -2087,34 +2086,32 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if not result.supported:
             self._sync_structural_feedback_controls()
             self.structural_feedback_status.setText(
-                "Автопроверка недоступна: " + result.details["reason"]
+                tr("Автопроверка недоступна: ") + result.details["reason"]
             )
             return
         creation = (
             ""
             if result.artifact_creation_time_ms is None
-            else f"; построение {result.artifact_creation_time_ms:.2f} мс"
+            else tr('; построение {0:.2f} мс', result.artifact_creation_time_ms)
         )
         rejection_reasons = {
-            "below_runtime_threshold": "исходный запрос уже быстрее порога",
-            "absolute_gain_too_small": "слишком мала абсолютная экономия",
-            "relative_gain_too_small": "слишком мал относительный выигрыш",
-            "result_mismatch": "результаты неэквивалентны",
+            "below_runtime_threshold": tr("исходный запрос уже быстрее порога"),
+            "absolute_gain_too_small": tr("слишком мала абсолютная экономия"),
+            "relative_gain_too_small": tr("слишком мал относительный выигрыш"),
+            "result_mismatch": tr("результаты неэквивалентны"),
         }
         decision_reason = result.details.get("decision_reason")
         verdict = (
-            "подтверждено"
+            tr("подтверждено")
             if result.accepted
-            else "отклонено: "
-            + rejection_reasons.get(decision_reason, "эффект недостаточен")
+            else tr("отклонено: ")
+            + rejection_reasons.get(decision_reason, tr("эффект недостаточен"))
         )
         self.structural_before_spin.setValue(result.baseline_time_ms)
         self.structural_after_spin.setValue(result.candidate_time_ms)
         self._sync_structural_feedback_controls()
         self.structural_feedback_status.setText(
-            f"{verdict}: {result.baseline_time_ms:.2f} → "
-            f"{result.candidate_time_ms:.2f} мс "
-            f"({result.improvement_ratio:+.1%}){creation}; rollback выполнен."
+            tr('{0}: {1:.2f} → {2:.2f} мс ({3:+.1%}){4}; rollback выполнен.', verdict, result.baseline_time_ms, result.candidate_time_ms, result.improvement_ratio, creation)
         )
         rewritten_sql = result.details.get("rewritten_sql")
         if result.accepted and rewritten_sql:
@@ -2122,7 +2119,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self._set_verified_rewrite(
                 self.last_analyzed_sql,
                 rewritten_sql,
-                "Структурное переписывание проверено автоматически.",
+                tr("Структурное переписывание проверено автоматически."),
                 title=(
                     selected_recommendation.title
                     if selected_recommendation is not None
@@ -2132,7 +2129,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 candidate_time_ms=result.candidate_time_ms,
             )
         self.statusBar().showMessage(
-            f"Автопроверка #{result.validation_id} завершена; изменения откачены"
+            tr('Автопроверка #{0} завершена; изменения откачены', result.validation_id)
         )
 
     def _structural_feedback_failed(self, message: str) -> None:
@@ -2145,22 +2142,22 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         sql_text = self.sql_editor.toPlainText().strip()
         if not sql_text:
-            QMessageBox.warning(self, "Нет SQL", "Введите SQL-запрос.")
+            QMessageBox.warning(self, tr("Нет SQL"), tr("Введите SQL-запрос."))
             return
         model_path = Path(self.sequential_dqn_model_edit.text())
         if not model_path.is_file():
             QMessageBox.warning(
                 self,
-                "Модель не найдена",
-                "Проверьте путь к последовательной DQN в настройках.",
+                tr("Модель не найдена"),
+                tr("Проверьте путь к последовательной DQN в настройках."),
             )
             return
         answer = QMessageBox.question(
             self,
-            "Запустить глубокий анализ?",
-            "PostgreSQL реально выполнит SELECT через EXPLAIN ANALYZE и временно "
+            tr("Запустить глубокий анализ?"),
+            tr("PostgreSQL реально выполнит SELECT через EXPLAIN ANALYZE и временно "
             "создаст до двух пробных индексов. Все изменения будут полностью "
-            "откачены. Для тяжёлого запроса операция может занять время.",
+            "откачены. Для тяжёлого запроса операция может занять время."),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -2170,15 +2167,15 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.structural_management_group.setVisible(False)
         self._set_query_actions_enabled(False)
         self.recommendation_text.setPlainText(
-            "Проверяю кандидаты в изолированной транзакции…"
+            tr("Проверяю кандидаты в изолированной транзакции…")
         )
-        self.statusBar().showMessage("Глубокий анализ индексов…")
+        self.statusBar().showMessage(tr("Глубокий анализ индексов…"))
         from .analysis_control import AnalysisControl
 
         self._deep_control = AnalysisControl()
         self.cancel_deep_button.setVisible(True)
         self.cancel_deep_button.setEnabled(True)
-        self.cancel_deep_button.setText("Отменить анализ")
+        self.cancel_deep_button.setText(tr("Отменить анализ"))
         worker = Worker(
             recommend_sequential_indexes,
             sql_text,
@@ -2217,8 +2214,8 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if control is not None:
             control.cancel()
             self.cancel_deep_button.setEnabled(False)
-            self.cancel_deep_button.setText("Отмена…")
-            self.statusBar().showMessage("Останавливаю запрос и откатываю пробные изменения…")
+            self.cancel_deep_button.setText(tr("Отмена…"))
+            self.statusBar().showMessage(tr("Останавливаю запрос и откатываю пробные изменения…"))
 
     def _finish_deep_operation(self) -> None:
         self._deep_control = None
@@ -2228,9 +2225,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self._finish_deep_operation()
         self._set_query_actions_enabled(True)
         if message.startswith("AnalysisCancelled:"):
-            message = "Анализ отменён пользователем; пробные изменения откачены."
+            message = tr("Анализ отменён пользователем; пробные изменения откачены.")
         elif "55P03" in message or "lock timeout" in message:
-            message = "База занята другой операцией. Ожидание блокировки прекращено; пробные изменения откачены. Повторите анализ позже."
+            message = tr("База занята другой операцией. Ожидание блокировки прекращено; пробные изменения откачены. Повторите анализ позже.")
         self.recommendation_text.setPlainText(message)
         self.statusBar().showMessage(message)
 
@@ -2272,111 +2269,86 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 )
                 self._refresh_calibration_status()
                 calibration_note = (
-                    f"\nФактические замеры ({len(plan.baseline_samples_ms)}) "
-                    "автоматически добавлены в "
-                    "профиль точного SQL. Следующий быстрый прогноз будет "
-                    "скорректирован без повторного выполнения запроса."
+                    tr('\nФактические замеры ({0}) автоматически добавлены в профиль точного SQL. Следующий быстрый прогноз будет скорректирован без повторного выполнения запроса.', len(plan.baseline_samples_ms))
                 )
             except Exception as exc:
                 self.statusBar().showMessage(
-                    "Глубокий анализ завершён, но профиль прогноза не обновлён: "
-                    f"{exc}"
+                    tr('Глубокий анализ завершён, но профиль прогноза не обновлён: {0}', exc)
                 )
         prediction_text = (
             "—"
             if self.last_prediction_ms is None
-            else (f"Оценка по прошлым замерам {self.last_prediction_ms:.2f} мс"
+            else (tr('Оценка по прошлым замерам {0:.2f} мс', self.last_prediction_ms)
                   if self.last_prediction_source == "exact_history"
-                  else f"ML-прогноз {self.last_prediction_ms:.2f} мс")
+                  else tr('ML-прогноз {0:.2f} мс', self.last_prediction_ms))
         )
         if plan.baseline_timed_out:
             baseline_display = (
-                f"факт: более {plan.baseline_time_ms:.0f} мс\n"
-                "исходный запрос остановлен по тайм-ауту"
+                tr('факт: более {0:.0f} мс\nисходный запрос остановлен по тайм-ауту', plan.baseline_time_ms)
             )
         else:
             baseline_display = (
-                f"факт, медиана {plan.baseline_time_ms:.2f} мс\n"
-                f"{len(plan.baseline_samples_ms)} замеров: "
-                f"{plan.baseline_min_time_ms:.2f}–"
-                f"{plan.baseline_max_time_ms:.2f} мс"
+                tr('факт, медиана {0:.2f} мс\n{1} замеров: {2:.2f}–{3:.2f} мс', plan.baseline_time_ms, len(plan.baseline_samples_ms), plan.baseline_min_time_ms, plan.baseline_max_time_ms)
             )
         self.predicted_value.setText(f"{prediction_text}\n{baseline_display}")
         if not plan.steps:
             reasons = {
-                "model_stop": "модель не нашла достаточно надёжного улучшения",
-                "no_candidates": "для запроса не сформированы индексные кандидаты",
+                "model_stop": tr("модель не нашла достаточно надёжного улучшения"),
+                "no_candidates": tr("для запроса не сформированы индексные кандидаты"),
                 "below_runtime_threshold": (
-                    "фактическое время ниже порога рекомендации "
-                    f"{plan.minimum_baseline_time_ms:.1f} мс"
+                    tr('фактическое время ниже порога рекомендации {0:.1f} мс', plan.minimum_baseline_time_ms)
                 ),
-                "index_not_used": "PostgreSQL не использовал пробный индекс",
-                "non_positive_reward": "пробный индекс не дал положительной награды",
+                "index_not_used": tr("PostgreSQL не использовал пробный индекс"),
+                "non_positive_reward": tr("пробный индекс не дал положительной награды"),
                 "absolute_gain_too_small": (
-                    "абсолютная экономия меньше "
-                    f"{plan.minimum_absolute_improvement_ms:.1f} мс"
+                    tr('абсолютная экономия меньше {0:.1f} мс', plan.minimum_absolute_improvement_ms)
                 ),
                 "relative_gain_too_small": (
-                    "относительный выигрыш меньше "
-                    f"{plan.minimum_improvement_ratio:.1%}"
+                    tr('относительный выигрыш меньше {0:.1%}', plan.minimum_improvement_ratio)
                 ),
-                "budget_exceeded": "кандидат превысил лимит 64 МиБ",
+                "budget_exceeded": tr("кандидат превысил лимит 64 МиБ"),
                 "statement_timeout": (
-                    "пробная проверка превысила допустимое время одного этапа "
-                    f"({self._database_settings().statement_timeout_ms / 1000:.0f} с)"
+                    tr('пробная проверка превысила допустимое время одного этапа ({0:.0f} с)', self._database_settings().statement_timeout_ms / 1000)
                 ),
             }
             reason = reasons.get(plan.terminal_reason, plan.terminal_reason)
             if plan.baseline_timed_out:
                 actual_time = (
-                    "Исходный запрос превысил тайм-аут: фактическое время более "
-                    f"{plan.baseline_time_ms:.0f} мс. Транзакция восстановлена, "
-                    "пробные изменения откачены."
+                    tr('Исходный запрос превысил тайм-аут: фактическое время более {0:.0f} мс. Транзакция восстановлена, пробные изменения откачены.', plan.baseline_time_ms)
                 )
             else:
                 actual_time = (
-                    "Фактическое исходное время: медиана "
-                    f"{plan.baseline_time_ms:.2f} мс; диапазон "
-                    f"{plan.baseline_min_time_ms:.2f}–"
-                    f"{plan.baseline_max_time_ms:.2f} мс."
+                    tr('Фактическое исходное время: медиана {0:.2f} мс; диапазон {1:.2f}–{2:.2f} мс.', plan.baseline_time_ms, plan.baseline_min_time_ms, plan.baseline_max_time_ms)
                 )
             index_result = (
-                "ГЛУБОКАЯ ПРОВЕРКА ИНДЕКСОВ: новые индексы не рекомендуются.\n"
-                f"Причина: {reason}.\n"
-                f"{actual_time}\n"
-                "Этот экран содержит только результат проверки индексов."
-                f"{calibration_note}"
+                tr('ГЛУБОКАЯ ПРОВЕРКА ИНДЕКСОВ: новые индексы не рекомендуются.\nПричина: {0}.\n{1}\nЭтот экран содержит только результат проверки индексов.{2}', reason, actual_time, calibration_note)
             )
             self.recommendation_text.setPlainText(index_result)
             if self.managed_index_deployment is None:
                 self.index_management_status.setText(
-                    "Глубокий анализ не сформировал план для применения."
+                    tr("Глубокий анализ не сформировал план для применения.")
                 )
         else:
             if plan.baseline_timed_out:
                 measured_result = (
-                    f"Фактическое время: более {plan.baseline_time_ms:.0f} → "
-                    f"{plan.final_time_ms:.2f} мс "
-                    f"(ускорение не менее {plan.measured_improvement_ratio:+.1%})"
+                    tr('Фактическое время: более {0:.0f} → {1:.2f} мс (ускорение не менее {2:+.1%})', plan.baseline_time_ms, plan.final_time_ms, plan.measured_improvement_ratio)
                 )
                 baseline_note = (
-                    "Исходный замер достиг statement_timeout; после отката "
-                    "неуспешной транзакции кандидат проверен повторно."
+                    tr("Исходный замер достиг statement_timeout; после отката "
+                    "неуспешной транзакции кандидат проверен повторно.")
                 )
             else:
                 measured_result = (
-                    f"Фактическое время: {plan.baseline_time_ms:.2f} → "
-                    f"{plan.final_time_ms:.2f} мс "
-                    f"({plan.measured_improvement_ratio:+.1%})"
+                    tr('Фактическое время: {0:.2f} → {1:.2f} мс ({2:+.1%})', plan.baseline_time_ms, plan.final_time_ms, plan.measured_improvement_ratio)
                 )
                 baseline_note = None
             lines = [
-                "ГЛУБОКАЯ ПРОВЕРКА ИНДЕКСОВ — фактический результат:",
-                f"Проверенный план: {len(plan.steps)} индекс(а/ов)",
+                tr("ГЛУБОКАЯ ПРОВЕРКА ИНДЕКСОВ — фактический результат:"),
+                tr('Проверенный план: {0} индекс(а/ов)', len(plan.steps)),
                 measured_result,
                 (
-                    "Этот измеренный результат имеет приоритет над "
-                    "предварительным классом ML/NOOP."
+                    tr("Этот измеренный результат имеет приоритет над "
+                    "предварительным классом ML/NOOP.")
                 ),
             ]
             if baseline_note:
@@ -2387,9 +2359,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                         "",
                         f"{number}. {_format_index_action(step.action)}",
                         (
-                            f"   Q={step.predicted_q:.4f}; reward="
-                            f"{step.measured_reward:+.4f}; размер="
-                            f"{step.index_size_bytes / 1024 / 1024:.2f} МиБ"
+                            tr('   Q={0:.4f}; reward={1:+.4f}; размер={2:.2f} МиБ', step.predicted_q, step.measured_reward, step.index_size_bytes / 1024 / 1024)
                         ),
                         _format_index_impact(step),
                     )
@@ -2397,8 +2367,8 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             lines.extend(
                 (
                     "",
-                    "Индексы были только проверены и откачены; команда выше "
-                    "сама базу не изменяет.",
+                    tr("Индексы были только проверены и откачены; команда выше "
+                    "сама базу не изменяет."),
                 )
             )
             if calibration_note:
@@ -2407,19 +2377,18 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             if self.managed_index_deployment is None:
                 self.apply_indexes_button.setEnabled(True)
                 self.index_management_status.setText(
-                    "План проверен во временной транзакции. Его можно применить вручную."
+                    tr("План проверен во временной транзакции. Его можно применить вручную.")
                 )
         checks_text = _format_index_candidate_checks(plan)
         if checks_text:
             self.recommendation_text.setPlainText(self.recommendation_text.toPlainText() + "\n\n" + checks_text)
         saved = (
-            f"; запись #{plan.query_run_id}, глубокий результат "
-            f"#{plan.sequential_analysis_id} сохранён"
+            tr('; запись #{0}, глубокий результат #{1} сохранён', plan.query_run_id, plan.sequential_analysis_id)
             if plan.sequential_analysis_id is not None
             else ""
         )
         self.statusBar().showMessage(
-            f"Глубокий анализ завершён; изменения откачены{saved}"
+            tr('Глубокий анализ завершён; изменения откачены{0}', saved)
         )
         self._show_persistence_error(plan.persistence_error)
 
@@ -2427,10 +2396,10 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if not message:
             return
         self.recommendation_text.appendPlainText(
-            "\nРезультат получен, но НЕ СОХРАНЁН: служебная БД недоступна или не подготовлена. "
-            "Проверьте отдельное служебное подключение в настройках.\n" + message
+            tr("\nРезультат получен, но НЕ СОХРАНЁН: служебная БД недоступна или не подготовлена. "
+            "Проверьте отдельное служебное подключение в настройках.\n") + message
         )
-        self.statusBar().showMessage("Анализ завершён; служебная история не сохранена. См. результат.")
+        self.statusBar().showMessage(tr("Анализ завершён; служебная история не сохранена. См. результат."))
 
     def _start_apply_indexes(self) -> None:
         if not self._user_action_ready():
@@ -2440,15 +2409,15 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if plan is None or not plan.steps:
             QMessageBox.warning(
                 self,
-                "Нет проверенного плана",
-                "Сначала выполните глубокий анализ и получите принятые индексы.",
+                tr("Нет проверенного плана"),
+                tr("Сначала выполните глубокий анализ и получите принятые индексы."),
             )
             return
         if self.last_analyzed_sql is not None and self.last_analyzed_sql != sql_text:
             QMessageBox.warning(
                 self,
-                "SQL изменён",
-                "После глубокого анализа текст SQL изменился. Повторите глубокий анализ.",
+                tr("SQL изменён"),
+                tr("После глубокого анализа текст SQL изменился. Повторите глубокий анализ."),
             )
             return
         statements = "\n".join(
@@ -2460,18 +2429,8 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         settings = self._database_settings()
         answer = QMessageBox.question(
             self,
-            "Применить индексы к базе данных?",
-            f"Целевая БД: {settings.host}:{settings.port}/{settings.dbname}\n\n"
-            "Следующие индексы будут созданы постоянно, а запрос будет повторно "
-            "измерен три раза:\n\n"
-            f"{statements}\n\n"
-            f"Дополнительный объём: примерно {total_size_mib:.2f} МиБ.\n"
-            "Индексы ускорили текущий SELECT, но увеличивают стоимость INSERT, "
-            "DELETE и UPDATE индексируемых столбцов. Влияние на общую рабочую "
-            "нагрузку автоматически не измерено. Обычный CREATE INDEX может "
-            "блокировать запись во время построения.\n\n"
-            "Приложение запишет точные имена созданных индексов, чтобы их можно "
-            "было удалить кнопкой «Откатить применённые индексы». Продолжить?",
+            tr("Применить индексы к базе данных?"),
+            tr('Целевая БД: {0}:{1}/{2}\n\nСледующие индексы будут созданы постоянно, а запрос будет повторно измерен три раза:\n\n{3}\n\nДополнительный объём: примерно {4:.2f} МиБ.\nИндексы ускорили текущий SELECT, но увеличивают стоимость INSERT, DELETE и UPDATE индексируемых столбцов. Влияние на общую рабочую нагрузку автоматически не измерено. Обычный CREATE INDEX может блокировать запись во время построения.\n\nПриложение запишет точные имена созданных индексов, чтобы их можно было удалить кнопкой «Откатить применённые индексы». Продолжить?', settings.host, settings.port, settings.dbname, statements, total_size_mib),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -2480,7 +2439,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.apply_indexes_button.setEnabled(False)
         self._set_query_actions_enabled(False)
         self.index_management_status.setText(
-            "Создаю индексы и выполняю контрольные замеры…"
+            tr("Создаю индексы и выполняю контрольные замеры…")
         )
         worker = Worker(
             apply_verified_indexes,
@@ -2500,19 +2459,12 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.rollback_indexes_button.setEnabled(True)
         names = ", ".join(item.index_name for item in deployment.indexes)
         self.index_management_status.setText(
-            f"Индексы применены: {deployment.baseline_time_ms:.2f} → "
-            f"{deployment.indexed_time_ms:.2f} мс "
-            f"({deployment.improvement_ratio:+.1%})."
+            tr('Индексы применены: {0:.2f} → {1:.2f} мс ({2:+.1%}).', deployment.baseline_time_ms, deployment.indexed_time_ms, deployment.improvement_ratio)
         )
         self.recommendation_text.appendPlainText(
-            "\n\nИндексы применены к БД и остаются активными.\n"
-            f"Фактическая медиана: {deployment.baseline_time_ms:.2f} → "
-            f"{deployment.indexed_time_ms:.2f} мс "
-            f"({deployment.improvement_ratio:+.1%}).\n"
-            f"Созданные имена: {names}\n"
-            "Для удаления используйте кнопку «Откатить применённые индексы»."
+            tr('\n\nИндексы применены к БД и остаются активными.\nФактическая медиана: {0:.2f} → {1:.2f} мс ({2:+.1%}).\nСозданные имена: {3}\nДля удаления используйте кнопку «Откатить применённые индексы».', deployment.baseline_time_ms, deployment.indexed_time_ms, deployment.improvement_ratio, names)
         )
-        self.statusBar().showMessage("Проверенные индексы применены к PostgreSQL")
+        self.statusBar().showMessage(tr("Проверенные индексы применены к PostgreSQL"))
 
     def _start_rollback_indexes(self) -> None:
         if not self._user_action_ready():
@@ -2523,7 +2475,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             deployment = self.managed_index_deployment
         if deployment is None:
             QMessageBox.warning(
-                self, "Нет применённого плана", "Журнал применённых индексов не найден."
+                self, tr("Нет применённого плана"), tr("Журнал применённых индексов не найден.")
             )
             return
         names = "\n".join(
@@ -2532,15 +2484,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         )
         answer = QMessageBox.question(
             self,
-            "Откатить применённые индексы?",
-            "Будут удалены только следующие созданные приложением индексы:\n\n"
-            f"{names}\n\nПосле удаления исходный запрос будет снова измерен.",
+            tr("Откатить применённые индексы?"),
+            tr('Будут удалены только следующие созданные приложением индексы:\n\n{0}\n\nПосле удаления исходный запрос будет снова измерен.', names),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         self.rollback_indexes_button.setEnabled(False)
         self._set_query_actions_enabled(False)
-        self.index_management_status.setText("Удаляю индексы и повторяю замер…")
+        self.index_management_status.setText(tr("Удаляю индексы и повторяю замер…"))
         worker = Worker(
             rollback_verified_indexes,
             self._managed_index_path(),
@@ -2560,14 +2511,12 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         )
         self.rollback_indexes_button.setEnabled(False)
         self.index_management_status.setText(
-            f"Откат завершён: удалено индексов {len(result.dropped_indexes)}; "
-            f"время без них {result.restored_time_ms:.2f} мс."
+            tr('Откат завершён: удалено индексов {0}; время без них {1:.2f} мс.', len(result.dropped_indexes), result.restored_time_ms)
         )
         self.recommendation_text.appendPlainText(
-            "\n\nПрименённые индексы удалены. "
-            f"Медиана после отката: {result.restored_time_ms:.2f} мс."
+            tr('\n\nПрименённые индексы удалены. Медиана после отката: {0:.2f} мс.', result.restored_time_ms)
         )
-        self.statusBar().showMessage("Применённые индексы успешно удалены")
+        self.statusBar().showMessage(tr("Применённые индексы успешно удалены"))
 
     def _managed_index_operation_failed(self, message: str) -> None:
         self._set_query_actions_enabled(True)
@@ -2580,7 +2529,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         sql_text = self.sql_editor.toPlainText().strip()
         if not sql_text:
-            QMessageBox.warning(self, "Нет SQL", "Введите SQL-запрос.")
+            QMessageBox.warning(self, tr("Нет SQL"), tr("Введите SQL-запрос."))
             return
         try:
             candidates = generate_sql_rewrites(sql_text)
@@ -2598,7 +2547,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self._clear_verified_rewrite()
             self._set_query_actions_enabled(False)
             self._rewrite_check_active = True
-            self.rewrite_notice.setText("Проверка переписывания: проверяю применимость правил…")
+            self.rewrite_notice.setText(tr("Проверка переписывания: проверяю применимость правил…"))
             self.rewrite_notice.show()
             worker = Worker(evaluate_sql_rewrites, sql_text, self._database_settings(),
                             journal_directory=self._rewrite_journal_directory(),
@@ -2609,24 +2558,24 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         answer = QMessageBox.question(
             self,
-            "Проверить безопасное переписывание SQL?",
-            "PostgreSQL реально выполнит исходный и переписанные SELECT через "
+            tr("Проверить безопасное переписывание SQL?"),
+            tr("PostgreSQL реально выполнит исходный и переписанные SELECT через "
             "EXPLAIN ANALYZE. Результаты будут сравнены в транзакции только для "
-            "чтения. Для тяжёлого запроса операция может занять время.",
+            "чтения. Для тяжёлого запроса операция может занять время."),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         self._clear_verified_rewrite()
         self.rewrite_editor.setPlainText(candidates[0].sql_text)
-        self.variant_status.setText(f"Кандидатов: {len(candidates)}. Показан: {candidates[0].title}. Проверка выполняется…")
+        self.variant_status.setText(tr('Кандидатов: {0}. Показан: {1}. Проверка выполняется…', len(candidates), candidates[0].title))
         self._reset_structural_feedback()
         self.structural_management_group.setVisible(False)
         self._set_query_actions_enabled(False)
         self.recommendation_text.setPlainText(
-            "Формирую варианты, проверяю эквивалентность и измеряю время…"
+            tr("Формирую варианты, проверяю эквивалентность и измеряю время…")
         )
-        self.statusBar().showMessage("Проверка переписывания SQL…")
-        self.rewrite_notice.setText(f"Проверка переписывания: сформировано вариантов {len(candidates)}. Проверяю результаты и время…")
+        self.statusBar().showMessage(tr("Проверка переписывания SQL…"))
+        self.rewrite_notice.setText(tr('Проверка переписывания: сформировано вариантов {0}. Проверяю результаты и время…', len(candidates)))
         self.rewrite_notice.show()
         self._rewrite_check_active = True
         worker = Worker(
@@ -2669,7 +2618,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.rewrite_candidate_combo.setVisible(True)
         self.rewrite_candidate_combo.blockSignals(True)
         for number, evaluation in enumerate(plan.evaluations, 1):
-            state = "принят" if evaluation.accepted else "отклонён"
+            state = tr("принят") if evaluation.accepted else tr("отклонён")
             self.rewrite_candidate_combo.addItem(f"{number}. [{state}] {evaluation.candidate.title}")
         selected = (next((i for i, item in enumerate(plan.evaluations)
                           if item == plan.recommended), 0)
@@ -2693,23 +2642,23 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         lines = []
         if evaluation.accepted:
             self._set_verified_rewrite(plan.original_sql, evaluation.candidate.sql_text,
-                "Результаты совпали на снимке; достаточное ускорение подтверждено.",
+                tr("Результаты совпали на снимке; достаточное ускорение подтверждено."),
                 title=evaluation.candidate.title, baseline_time_ms=evaluation.baseline_time_ms,
                 candidate_time_ms=evaluation.rewritten_time_ms)
-            lines.append("Принят по результатам проверки; применение только отдельной кнопкой.")
+            lines.append(tr("Принят по результатам проверки; применение только отдельной кнопкой."))
         else:
             reasons = {
-                "result_mismatch": "Вариант не прошёл проверку. Результаты различаются. Применять нельзя.",
-                "improvement_too_small": "Результаты совпали на текущих данных. Недостаточное ускорение. Применение недоступно.",
+                "result_mismatch": tr("Вариант не прошёл проверку. Результаты различаются. Применять нельзя."),
+                "improvement_too_small": tr("Результаты совпали на текущих данных. Недостаточное ускорение. Применение недоступно."),
             }
             lines.append(reasons.get(evaluation.rejection_reason,
-                f"Проверка не завершена: {evaluation.rejection_reason or 'нет подтверждения'}"))
+                tr('Проверка не завершена: {0}', evaluation.rejection_reason or tr('нет подтверждения'))))
             self.variant_status.setText(lines[-1])
         if evaluation.baseline_time_ms is not None and evaluation.rewritten_time_ms is not None:
-            lines.append(f"Медианы: {evaluation.baseline_time_ms:.2f} → {evaluation.rewritten_time_ms:.2f} мс.")
+            lines.append(tr('Медианы: {0:.2f} → {1:.2f} мс.', evaluation.baseline_time_ms, evaluation.rewritten_time_ms))
         else:
-            lines.append("Полные замеры отсутствуют, это не нулевое время.")
-        lines.append(f"Пороги: {plan.minimum_absolute_improvement_ms:g} мс и {plan.minimum_improvement_ratio:.1%}.")
+            lines.append(tr("Полные замеры отсутствуют, это не нулевое время."))
+        lines.append(tr('Пороги: {0:g} мс и {1:.1%}.', plan.minimum_absolute_improvement_ms, plan.minimum_improvement_ratio))
         self.rewrite_candidate_details.setPlainText("\n".join(lines))
         self.rewrite_candidate_details.setVisible(True)
 
@@ -2720,7 +2669,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self._sync_variant_button()
         self._sync_rewrite_apply_button()
         if self.rewrite_editor.toPlainText().strip():
-            self.variant_status.setText("Текст варианта изменён. Перед применением сравните результаты и время.")
+            self.variant_status.setText(tr("Текст варианта изменён. Перед применением сравните результаты и время."))
 
     def _sync_variant_button(self):
         if not hasattr(self, "compare_variant_button"):
@@ -2740,19 +2689,19 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if not original or not variant:
             return
         answer = QMessageBox.question(
-            self, "Сравнить два SQL?",
-            "Оба SELECT будут выполнены в транзакции только для чтения. "
+            self, tr("Сравнить два SQL?"),
+            tr("Оба SELECT будут выполнены в транзакции только для чтения. "
             "Сравнение EXCEPT ALL проверяет мультимножество строк на текущем "
             "снимке БД, но не доказывает порядок строк или эквивалентность "
-            "на всех возможных данных. Исходный текст слева не изменится.",
+            "на всех возможных данных. Исходный текст слева не изменится."),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         self._clear_verified_rewrite()
         self._set_query_actions_enabled(False)
-        self.variant_status.setText("Проверяю эквивалентность и измеряю оба SQL…")
+        self.variant_status.setText(tr("Проверяю эквивалентность и измеряю оба SQL…"))
         self._rewrite_check_active = True
-        self.recommendation_text.setPlainText("Сравнение исходного SQL и варианта из правого редактора…")
+        self.recommendation_text.setPlainText(tr("Сравнение исходного SQL и варианта из правого редактора…"))
         worker = Worker(
             evaluate_sql_variant, original, variant, self._database_settings(),
             repetitions=3, minimum_baseline_time_ms=0,
@@ -2772,11 +2721,11 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.structural_management_group.setVisible(False)
         self._invalidate_rewrite_candidates()
         if plan.journal_run_id:
-            self.rewrite_journal_status.setText(f"ID проверки: {plan.journal_run_id}")
+            self.rewrite_journal_status.setText(tr('ID проверки: {0}', plan.journal_run_id))
             self._refresh_rewrite_journal()
         if plan.journal_warning:
             self.variant_status.setText(plan.journal_warning)
-            QMessageBox.warning(self, "Ошибка сохранения журнала", plan.journal_warning)
+            QMessageBox.warning(self, tr("Ошибка сохранения журнала"), plan.journal_warning)
         verified_indexes = _format_verified_index_summary(
             self.last_sequential_plan
         )
@@ -2788,27 +2737,19 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self._set_verified_rewrite(
                 plan.original_sql,
                 result.candidate.sql_text,
-                "Переписывание проверено: эквивалентность и ускорение подтверждены.",
+                tr("Переписывание проверено: эквивалентность и ускорение подтверждены."),
                 title=result.candidate.title,
                 baseline_time_ms=result.baseline_time_ms,
                 candidate_time_ms=result.rewritten_time_ms,
             )
             self.recommendation_text.setPlainText(
-                "ПРОВЕРЕННОЕ ПЕРЕПИСЫВАНИЕ SQL:\n"
-                f"Фактическое время: {result.baseline_time_ms:.2f} → "
-                f"{result.rewritten_time_ms:.2f} мс "
-                f"({result.improvement_ratio:+.1%})\n\n"
-                "Мультимножества строк совпали на текущем снимке БД (EXCEPT ALL); "
-                "это не доказательство для всех возможных данных или порядка строк.\n"
-                "Для установки этого текста в редактор используйте отдельную кнопку "
-                "«Заменить SQL в редакторе и измерить»."
-                f"{preserved_index_text}"
+                tr('ПРОВЕРЕННОЕ ПЕРЕПИСЫВАНИЕ SQL:\nФактическое время: {0:.2f} → {1:.2f} мс ({2:+.1%})\n\nМультимножества строк совпали на текущем снимке БД (EXCEPT ALL); это не доказательство для всех возможных данных или порядка строк.\nДля установки этого текста в редактор используйте отдельную кнопку «Заменить SQL в редакторе и измерить».{3}', result.baseline_time_ms, result.rewritten_time_ms, result.improvement_ratio, preserved_index_text)
             )
             self.statusBar().showMessage(
-                "Найдено и измерено безопасное переписывание SQL"
+                tr("Найдено и измерено безопасное переписывание SQL")
             )
             self._populate_rewrite_candidates(plan)
-            self.rewrite_notice.setText("Проверка переписывания завершена: найден вариант с подтверждённым ускорением. SQL показан справа; исходный текст не изменён.")
+            self.rewrite_notice.setText(tr("Проверка переписывания завершена: найден вариант с подтверждённым ускорением. SQL показан справа; исходный текст не изменён."))
             self.rewrite_notice.show()
             return
 
@@ -2816,55 +2757,41 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             coverage = "\n".join(f"{number}. {title}" for number, (_, title, _) in
                                   enumerate(sql_rewrite_rules(), 1))
             self.rewrite_editor.clear()
-            self.variant_status.setText("Автоматических вариантов нет. Можно ввести свой вариант справа и проверить его.")
+            self.variant_status.setText(tr("Автоматических вариантов нет. Можно ввести свой вариант справа и проверить его."))
             self.recommendation_text.setPlainText(
-                "АВТОМАТИЧЕСКАЯ ФАКТИЧЕСКАЯ ПРОВЕРКА НЕ ЗАПУСКАЛАСЬ.\n"
-                "Для этого SQL генератор не сформировал ни одного "
-                "семантически безопасного варианта. Поэтому PostgreSQL не "
-                "выполнялся, и результат появился сразу.\n\n"
-                "Это не означает, что запрос нельзя улучшить. Автоматический "
-                "режим применяет ограниченный набор правил и сравнивает "
-                "мультимножества строк через EXCEPT ALL на текущем снимке БД.\n\n"
-                f"Проверены {len(sql_rewrite_rules())} правил:\n{coverage}\n"
-                "Нейросетевой генератор SQL сейчас не используется. Произвольные "
-                "перестановки JOIN, окон и агрегаций эти правила не выполняют.\n\n"
-                "Свой вариант можно ввести справа и нажать «Проверить вариант и измерить оба SQL»."
-                f"{preserved_index_text}"
+                tr('АВТОМАТИЧЕСКАЯ ФАКТИЧЕСКАЯ ПРОВЕРКА НЕ ЗАПУСКАЛАСЬ.\nДля этого SQL генератор не сформировал ни одного семантически безопасного варианта. Поэтому PostgreSQL не выполнялся, и результат появился сразу.\n\nЭто не означает, что запрос нельзя улучшить. Автоматический режим применяет ограниченный набор правил и сравнивает мультимножества строк через EXCEPT ALL на текущем снимке БД.\n\nПроверены {0} правил:\n{1}\nНейросетевой генератор SQL сейчас не используется. Произвольные перестановки JOIN, окон и агрегаций эти правила не выполняют.\n\nСвой вариант можно ввести справа и нажать «Проверить вариант и измерить оба SQL».{2}', len(sql_rewrite_rules()), coverage, preserved_index_text)
             )
             self.statusBar().showMessage(
-                "Фактическая проверка не запускалась: безопасных вариантов нет"
+                tr("Фактическая проверка не запускалась: безопасных вариантов нет")
             )
-            self.rewrite_notice.setText(f"Проверка переписывания завершена: проверены {len(sql_rewrite_rules())} правил, вариантов нет. SQL не выполнялся. Это ограничение набора правил, а не доказательство невозможности оптимизации.")
+            self.rewrite_notice.setText(tr('Проверка переписывания завершена: проверены {0} правил, вариантов нет. SQL не выполнялся. Это ограничение набора правил, а не доказательство невозможности оптимизации.', len(sql_rewrite_rules())))
             self.rewrite_notice.show()
             return
 
         reasons = {
             "below_runtime_threshold": (
-                "фактическое время запроса ниже установленного порога"
+                tr("фактическое время запроса ниже установленного порога")
             ),
             "no_measured_improvement": (
-                "варианты эквивалентны, но не дали достаточного ускорения"
+                tr("варианты эквивалентны, но не дали достаточного ускорения")
             ),
-            "result_mismatch": "результаты различаются; применять вариант нельзя",
-            "verification_failed": "эквивалентность не подтверждена из-за ошибки или тайм-аута",
+            "result_mismatch": tr("результаты различаются; применять вариант нельзя"),
+            "verification_failed": tr("эквивалентность не подтверждена из-за ошибки или тайм-аута"),
         }
         lines = [
-            "ПРОВЕРКА ПЕРЕПИСЫВАНИЯ: ускоряющий вариант не найден.",
-            f"Причина: {reasons.get(plan.terminal_reason, plan.terminal_reason)}.",
-            "Вывод относится только к поддерживаемым правилам переписывания.",
+            tr("ПРОВЕРКА ПЕРЕПИСЫВАНИЯ: ускоряющий вариант не найден."),
+            tr('Причина: {0}.', reasons.get(plan.terminal_reason, plan.terminal_reason)),
+            tr("Вывод относится только к поддерживаемым правилам переписывания."),
         ]
         for evaluation in plan.evaluations:
             if evaluation.equivalent and evaluation.baseline_time_ms is not None:
                 lines.append(
-                    f"{evaluation.candidate.title}: "
-                    f"{evaluation.baseline_time_ms:.2f} → "
-                    f"{evaluation.rewritten_time_ms:.2f} мс "
-                    f"({evaluation.improvement_ratio:+.1%})."
+                    tr('{0}: {1:.2f} → {2:.2f} мс ({3:+.1%}).', evaluation.candidate.title, evaluation.baseline_time_ms, evaluation.rewritten_time_ms, evaluation.improvement_ratio)
                 )
             else:
                 lines.append(
                     f"{evaluation.candidate.title}: "
-                    f"{evaluation.rejection_reason or 'отклонено'}."
+                    f"{evaluation.rejection_reason or tr('отклонено')}."
                 )
         lines.extend(
             (
@@ -2878,15 +2805,13 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self.rewrite_editor.setPlainText(preview.candidate.sql_text)
             if preview.equivalent and preview.rewritten_time_ms is not None:
                 self.variant_status.setText(
-                    f"Результаты совпали на текущих данных. Медианы: "
-                    f"{preview.baseline_time_ms:.2f} → {preview.rewritten_time_ms:.2f} мс. "
-                    "Достаточное ускорение не подтверждено; исходный SQL не изменён."
+                    tr('Результаты совпали на текущих данных. Медианы: {0:.2f} → {1:.2f} мс. Достаточное ускорение не подтверждено; исходный SQL не изменён.', preview.baseline_time_ms, preview.rewritten_time_ms)
                 )
             else:
-                self.variant_status.setText(f"Вариант не прошёл проверку: {preview.rejection_reason}.")
-        self.statusBar().showMessage("Безопасное ускоряющее переписывание не найдено")
+                self.variant_status.setText(tr('Вариант не прошёл проверку: {0}.', preview.rejection_reason))
+        self.statusBar().showMessage(tr("Безопасное ускоряющее переписывание не найдено"))
         self._populate_rewrite_candidates(plan)
-        self.rewrite_notice.setText("Проверка переписывания завершена: " + reasons.get(plan.terminal_reason, plan.terminal_reason) + ". Подробности — в результатах проверки.")
+        self.rewrite_notice.setText(tr("Проверка переписывания завершена: ") + reasons.get(plan.terminal_reason, plan.terminal_reason) + tr(". Подробности — в результатах проверки."))
         self.rewrite_notice.show()
 
     def _clear_verified_rewrite(self) -> None:
@@ -2898,7 +2823,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.apply_rewrite_button.setEnabled(False)
         if self.applied_rewrite_sql is None:
             self.rewrite_management_status.setText(
-                "Проверенное ускоряющее переписывание пока не найдено."
+                tr("Проверенное ускоряющее переписывание пока не найдено.")
             )
 
     def _set_verified_rewrite(
@@ -2922,13 +2847,13 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.verified_rewrite_candidate_ms = candidate_time_ms
         self.rewrite_editor.setPlainText(rewritten_sql.strip())
         self.variant_status.setText(
-            status + (f" Медианы: {baseline_time_ms:.2f} → {candidate_time_ms:.2f} мс."
+            status + (tr(' Медианы: {0:.2f} → {1:.2f} мс.', baseline_time_ms, candidate_time_ms)
                       if baseline_time_ms is not None and candidate_time_ms is not None else "")
         )
         self._sync_rewrite_apply_button()
         self.rewrite_management_status.setText(
             status
-            + " SQL можно применить и затем вернуть."
+            + tr(" SQL можно применить и затем вернуть.")
         )
 
     def _apply_verified_rewrite(self) -> None:
@@ -2942,9 +2867,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if _sql_editor_identity(current_sql) != _sql_editor_identity(original_sql):
             QMessageBox.warning(
                 self,
-                "SQL изменён",
-                "Текст в редакторе отличается от проверенного исходного запроса. "
-                "Запустите проверку переписывания заново.",
+                tr("SQL изменён"),
+                tr("Текст в редакторе отличается от проверенного исходного запроса. "
+                "Запустите проверку переписывания заново."),
             )
             self.apply_rewrite_button.setEnabled(False)
             return
@@ -2955,8 +2880,8 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.rollback_rewrite_button.setEnabled(True)
         self.rewrite_measurement_operation = "apply"
         self.rewrite_management_status.setText(
-            "Проверенный вариант установлен в редакторе; выполняется повторный замер. "
-            "Исходный SQL сохранён для возврата."
+            tr("Проверенный вариант установлен в редакторе; выполняется повторный замер. "
+            "Исходный SQL сохранён для возврата.")
         )
         self._start_rewrite_control_measurement()
 
@@ -2984,9 +2909,9 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         ) != _sql_editor_identity(applied_sql):
             answer = QMessageBox.question(
                 self,
-                "Вернуть исходный SQL?",
-                "После применения текст запроса был изменён вручную. Вернуть сохранённый "
-                "исходный вариант и потерять текущие правки редактора?",
+                tr("Вернуть исходный SQL?"),
+                tr("После применения текст запроса был изменён вручную. Вернуть сохранённый "
+                "исходный вариант и потерять текущие правки редактора?"),
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
@@ -2997,20 +2922,20 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self._sync_rewrite_apply_button()
         self.rewrite_measurement_operation = "rollback"
         self.rewrite_management_status.setText(
-            "Исходный SQL возвращён; выполняется контрольный замер."
+            tr("Исходный SQL возвращён; выполняется контрольный замер.")
         )
         self._start_rewrite_control_measurement()
 
     def _refresh_history(self) -> None:
         if self._active_workers or getattr(self, "_query_operation_active", False):
             return
-        self.statusBar().showMessage("Загрузка истории…")
+        self.statusBar().showMessage(tr("Загрузка истории…"))
         try:
             settings = self._service_database_settings()
         except ValueError as exc:
             self._history_connection_settings = None
             self._sync_history_decision_controls()
-            self.history_index_decision_status.setText(f"Проверьте настройки подключения: {exc}")
+            self.history_index_decision_status.setText(tr('Проверьте настройки подключения: {0}', exc))
             return
         worker = Worker(load_analysis_history, settings, limit=200)
         worker.signals.succeeded.connect(lambda records: self._show_history_for_connection(records, settings))
@@ -3019,7 +2944,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
     def _show_history_for_connection(self, records, settings) -> None:
         if not self._history_settings_match(settings):
-            self.history_index_decision_status.setText("Подключение изменилось. Обновите историю.")
+            self.history_index_decision_status.setText(tr("Подключение изменилось. Обновите историю."))
             return
         self._history_connection_settings = settings
         self._show_history(records)
@@ -3054,7 +2979,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         record = self.history_records[self.history_table.currentRow()]
         settings = self._service_database_settings()
-        self.history_index_decision_status.setText("Сохраняю решение через хранимую процедуру…")
+        self.history_index_decision_status.setText(tr("Сохраняю решение через хранимую процедуру…"))
         if record.index_recommendation_id is None:
             worker = Worker(decide_verified_index, record.sequential_analysis_id, decision, settings)
         else:
@@ -3066,7 +2991,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
     def _history_index_decision_saved(self, update, settings, selected=None) -> None:
         if not self._history_settings_match(settings):
-            self.history_index_decision_status.setText("Решение сохранено в прежнем подключении. Обновите историю текущей БД.")
+            self.history_index_decision_status.setText(tr("Решение сохранено в прежнем подключении. Обновите историю текущей БД."))
             return
         records = [replace(record, index_recommendation_id=update.recommendation_id,
                            index_recommendation_status=update.status)
@@ -3077,20 +3002,20 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                    else record for record in self.history_records]
         self._show_history(records)
         self.history_index_decision_status.setText(
-            f"Решение по кандидату #{update.recommendation_id}: {update.status}. Индекс не создавался."
+            tr('Решение по кандидату #{0}: {1}. Индекс не создавался.', update.recommendation_id, update.status)
         )
 
     def _history_index_decision_failed(self, message: str) -> None:
         # The shown row may now be stale. Require an explicit refresh before retry.
         self._history_connection_settings = None
-        self.history_index_decision_status.setText(f"Решение не сохранено: {message}")
-        self.statusBar().showMessage("Обновите историю перед повторным решением")
+        self.history_index_decision_status.setText(tr('Решение не сохранено: {0}', message))
+        self.statusBar().showMessage(tr("Обновите историю перед повторным решением"))
 
     def _show_history_candidate_details(self) -> None:
         row = self.history_table.currentRow()
         if 0 <= row < len(self.history_records):
             self.history_candidate_details.setPlainText(
-                "БД источника: " + self._history_source_label(self.history_records[row]) + "\n\n"
+                tr("БД источника: ") + self._history_source_label(self.history_records[row]) + "\n\n"
                 + format_candidate_trial_history(self.history_records[row])
             )
         else:
@@ -3112,17 +3037,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                     step.proposed_ddl for step in record.sequential_steps
                 )
             if record.index_recommendation_id is not None:
-                recommendation += (f"\nКандидат #{record.index_recommendation_id}: "
-                                   f"{record.index_recommendation_status} (решение, не проверка ускорения)")
+                recommendation += (tr('\nКандидат #{0}: {1} (решение, не проверка ускорения)', record.index_recommendation_id, record.index_recommendation_status))
             measured_time = "—"
             if record.measured_baseline_time_ms is not None:
                 measured_time = (
-                    f"{'более ' if record.baseline_timed_out else ''}"
-                    f"{record.measured_baseline_time_ms:.2f} → "
-                    f"{record.measured_final_time_ms:.2f} мс"
+                    tr('{0}{1:.2f} → {2:.2f} мс', tr('более ') if record.baseline_timed_out else '', record.measured_baseline_time_ms, record.measured_final_time_ms)
                 )
                 if record.baseline_timed_out and not record.sequential_steps:
-                    measured_time = f"более {record.measured_baseline_time_ms:.2f} мс; тайм-аут"
+                    measured_time = tr('более {0:.2f} мс; тайм-аут', record.measured_baseline_time_ms)
             measured_gain = (
                 "—"
                 if record.measured_improvement_ratio is None
@@ -3130,7 +3052,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             )
             if record.baseline_timed_out:
                 measured_gain = (
-                    f"не менее {measured_gain}" if record.sequential_steps else "—"
+                    tr('не менее {0}', measured_gain) if record.sequential_steps else "—"
                 )
             score = (
                 "—"
@@ -3146,14 +3068,14 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             if record.structural_feedback:
                 feedback_lines = []
                 outcome_labels = {
-                    "improved": "улучшение",
-                    "unchanged": "без изменения",
-                    "regressed": "ухудшение",
+                    "improved": tr("улучшение"),
+                    "unchanged": tr("без изменения"),
+                    "regressed": tr("ухудшение"),
                 }
                 status_labels = {
-                    "proposed": "предложено",
-                    "accepted": "принято",
-                    "rejected": "отклонено",
+                    "proposed": tr("предложено"),
+                    "accepted": tr("принято"),
+                    "rejected": tr("отклонено"),
                 }
                 for feedback in record.structural_feedback:
                     line = (
@@ -3175,7 +3097,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 ),
                 record.started_at.astimezone().strftime("%d.%m.%Y %H:%M:%S"),
                 sql_preview,
-                "—" if record.predicted_time_ms is None else f"{record.predicted_time_ms:.2f} мс",
+                "—" if record.predicted_time_ms is None else tr('{0:.2f} мс', record.predicted_time_ms),
                 record.root_node_type or "—",
                 recommendation,
                 score,
@@ -3190,12 +3112,12 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
                 item.setToolTip(record.sql_text if column == 2 else value)
                 self.history_table.setItem(row_index, column, item)
         self._show_history_candidate_details()
-        self.statusBar().showMessage(f"Загружено записей: {len(records)}")
+        self.statusBar().showMessage(tr('Загружено записей: {0}', len(records)))
 
     def _export_history(self) -> None:
         selected, _ = QFileDialog.getSaveFileName(
             self,
-            "Экспорт истории",
+            tr("Экспорт истории"),
             str(ARTIFACT_ROOT / "analysis_history.csv"),
             "CSV (*.csv);;JSON (*.json)",
         )
@@ -3206,7 +3128,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         except Exception as exc:
             self._task_failed(f"{type(exc).__name__}: {exc}")
         else:
-            self.statusBar().showMessage(f"История экспортирована: {selected}")
+            self.statusBar().showMessage(tr('История экспортирована: {0}', selected))
 
     def _load_experiments(self) -> None:
         if not self._user_action_ready(database=False):
@@ -3217,7 +3139,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         if not dqn_stress.is_file():
             dqn_stress = DEFAULT_DQN_STRESS_METRICS
         self.load_experiments_button.setEnabled(False)
-        self.statusBar().showMessage("Расчёт эксперимента на уникальных SQL…")
+        self.statusBar().showMessage(tr("Расчёт эксперимента на уникальных SQL…"))
         worker = Worker(
             build_experiment_report,
             xgb_model.parent / "metrics.json",
@@ -3241,10 +3163,10 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         dqn = report.dqn_metrics
         dqn_stress = report.dqn_stress_metrics
         self.xgb_parameter_value.setText(
-            f"R² {parameter['r2']:.4f}\nMAE {parameter['mae_ms']:.2f} мс"
+            tr('R² {0:.4f}\nMAE {1:.2f} мс', parameter['r2'], parameter['mae_ms'])
         )
         self.xgb_stress_value.setText(
-            f"R² {stress['r2']:.4f}\nMAE {stress['mae_ms']:.2f} мс"
+            tr('R² {0:.4f}\nMAE {1:.2f} мс', stress['r2'], stress['mae_ms'])
         )
         self.dqn_parameter_value.setText(
             f"Accuracy {dqn['recommendation_accuracy'] * 100:.1f}%\n"
@@ -3258,18 +3180,18 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.accuracy_chart.set_bars(
             (
                 ("DQN", dqn["recommendation_accuracy"], "#2563eb"),
-                ("Случ.", dqn["random_accuracy"], "#64748b"),
+                (tr("Случ."), dqn["random_accuracy"], "#64748b"),
                 ("NOOP", dqn["noop_accuracy"], "#0f766e"),
                 ("DQN stress", dqn_stress["recommendation_accuracy"], "#8b5cf6"),
-                ("Случ. stress", dqn_stress["random_accuracy"], "#475569"),
+                (tr("Случ. stress"), dqn_stress["random_accuracy"], "#475569"),
                 ("NOOP stress", dqn_stress["noop_accuracy"], "#115e59"),
             )
         )
         rows = [
-            ("Точек «факт → прогноз»", len(report.prediction_points)),
-            ("MAE на полном датасете, мс", f"{report.dataset_mae_ms:.4f}"),
-            ("RMSE на полном датасете, мс", f"{report.dataset_rmse_ms:.4f}"),
-            ("R² на полном датасете", f"{report.dataset_r2:.6f}"),
+            (tr("Точек «факт → прогноз»"), len(report.prediction_points)),
+            (tr("MAE на полном датасете, мс"), f"{report.dataset_mae_ms:.4f}"),
+            (tr("RMSE на полном датасете, мс"), f"{report.dataset_rmse_ms:.4f}"),
+            (tr("R² на полном датасете"), f"{report.dataset_r2:.6f}"),
             ("XGBoost within 20%, parameter", f"{parameter['within_20_percent']:.2f}%"),
             ("DQN accuracy / random", f"{dqn['recommendation_accuracy']:.4f} / {dqn['random_accuracy']:.4f}"),
         ]
@@ -3287,7 +3209,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             rows.extend(
                 [
                     ("Production control XGBoost R²", f"{xgb_control['r2']:.6f}"),
-                    ("Production control XGBoost MAE, мс", f"{xgb_control['mae_ms']:.4f}"),
+                    (tr("Production control XGBoost MAE, мс"), f"{xgb_control['mae_ms']:.4f}"),
                     ("Production control DQN accuracy", f"{dqn_control['recommendation_accuracy']:.4f}"),
                     ("Production control DQN regret", f"{dqn_control['mean_regret']:.4f}"),
                 ]
@@ -3297,7 +3219,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             for column, value in enumerate(row):
                 self.experiment_table.setItem(row_index, column, QTableWidgetItem(str(value)))
         self.statusBar().showMessage(
-            f"Эксперимент загружен: {len(report.prediction_points)} уникальных SQL"
+            tr('Эксперимент загружен: {0} уникальных SQL', len(report.prediction_points))
         )
 
     def _export_experiments(self) -> None:
@@ -3305,7 +3227,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             return
         selected, _ = QFileDialog.getSaveFileName(
             self,
-            "Экспорт эксперимента",
+            tr("Экспорт эксперимента"),
             str(ARTIFACT_ROOT / "experiment_report.json"),
             "JSON (*.json);;CSV (*.csv)",
         )
@@ -3316,7 +3238,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         except Exception as exc:
             self._task_failed(f"{type(exc).__name__}: {exc}")
         else:
-            self.statusBar().showMessage(f"Эксперимент экспортирован: {selected}")
+            self.statusBar().showMessage(tr('Эксперимент экспортирован: {0}', selected))
 
     def _save_settings(self) -> None:
         if not self._user_action_ready():
@@ -3325,7 +3247,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             if not self._save_connection_profiles():
                 return
         except (ValueError, TypeError) as exc:
-            QMessageBox.warning(self, "Проверьте подключения", str(exc))
+            QMessageBox.warning(self, tr("Проверьте подключения"), str(exc))
             return
         self.preferences.setValue("db_host", self.host_edit.text().strip())
         self.preferences.setValue("db_port", self.port_spin.value())
@@ -3352,7 +3274,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.preferences.sync()
         self._refresh_calibration_status()
         self._refresh_managed_index_state()
-        self.statusBar().showMessage("Настройки сохранены (пароль не сохранялся)")
+        self.statusBar().showMessage(tr("Настройки сохранены (пароль не сохранялся)"))
 
     def _start_xgb_training(self) -> None:
         if not self._user_action_ready(database=False):
@@ -3361,7 +3283,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.xgb_train_button.setEnabled(False)
         self.promote_xgb_button.setEnabled(False)
         self.xgb_progress.setRange(0, 0)
-        self.training_log.setPlainText("Обучение XGBoost…")
+        self.training_log.setPlainText(tr("Обучение XGBoost…"))
         worker = Worker(
             train_xgboost,
             Path(self.xgb_dataset_edit.text()),
@@ -3392,7 +3314,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self.dqn_train_button.setEnabled(False)
         self.promote_dqn_button.setEnabled(False)
         self.dqn_progress.setRange(0, 0)
-        self.training_log.setPlainText("Обучение DQN…")
+        self.training_log.setPlainText(tr("Обучение DQN…"))
         worker = Worker(
             train_dqn,
             Path(self.dqn_dataset_edit.text()),
@@ -3445,15 +3367,15 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             )
             decision = assess_candidate(model_kind, metrics_dict, baseline)
         except Exception as exc:
-            decision_text = f"Не удалось сравнить модели: {exc}"
+            decision_text = tr('Не удалось сравнить модели: {0}', exc)
             promote_button.setEnabled(False)
         else:
             decision_text = decision.explanation
             promote_button.setEnabled(decision.allowed)
             promote_button.setToolTip(decision.explanation)
             self.candidate_directories[model_kind] = output_directory
-        self.training_log.appendPlainText(f"\nВердикт: {decision_text}")
-        self.statusBar().showMessage("Обучение завершено; кандидат сравнён с основной моделью")
+        self.training_log.appendPlainText(tr('\nВердикт: {0}', decision_text))
+        self.statusBar().showMessage(tr("Обучение завершено; кандидат сравнён с основной моделью"))
 
     def _training_failed(
         self, message: str, button: QPushButton, progress: QProgressBar
@@ -3475,7 +3397,7 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
             self._task_failed(f"{type(exc).__name__}: {exc}")
             return
         if not decision.allowed:
-            QMessageBox.warning(self, "Замена запрещена", decision.explanation)
+            QMessageBox.warning(self, tr("Замена запрещена"), decision.explanation)
             return
         if model_kind == "xgboost":
             self.xgb_model_edit.setText(str(DEFAULT_XGB_MODEL))
@@ -3486,15 +3408,15 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
         self._save_settings()
         QMessageBox.information(
             self,
-            "Модель обновлена",
-            f"{decision.explanation}\nПредыдущая версия сохранена в {primary / 'previous'}.",
+            tr("Модель обновлена"),
+            tr('{0}\nПредыдущая версия сохранена в {1}.', decision.explanation, primary / 'previous'),
         )
 
     def _task_failed(self, message: str, button: QPushButton | None = None) -> None:
         if button is not None:
             button.setEnabled(True)
-        self.statusBar().showMessage("Операция завершилась ошибкой")
-        QMessageBox.critical(self, "Ошибка", message)
+        self.statusBar().showMessage(tr("Операция завершилась ошибкой"))
+        QMessageBox.critical(self, tr("Ошибка"), message)
 
     def _apply_style(self) -> None:
         self.setStyleSheet(
@@ -3526,6 +3448,8 @@ class MainWindow(DesktopWorkflowMixin, DesktopConnectionsMixin, DesktopSessionMi
 
 
 def main() -> int:
+    options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    options.add_argument("--language", choices=tuple(LANGUAGES))
     resources_smoke_test = '--resources-smoke-test' in sys.argv
     if resources_smoke_test:
         sys.argv.remove('--resources-smoke-test')
@@ -3583,7 +3507,8 @@ def main() -> int:
     _enable_desktop_fault_handler(crash_stream)
     sys.excepthook = _gui_exception_handler
     qInstallMessageHandler(_qt_message_handler)
-    application = QApplication(sys.argv)
+    requested, qt_args = options.parse_known_args()
+    application = QApplication([sys.argv[0], *qt_args])
     application.setApplicationName("Predictive Query Optimization")
     application.setOrganizationName("PQO")
     if resources_smoke_test:
@@ -3898,7 +3823,7 @@ def main() -> int:
             if result.status != "measured" or not result.rollback_verified or trial_window.transaction_trial_table.rowCount() != len(result.readings):
                 raise RuntimeError(str(result))
             trial_window.transaction_views.setCurrentIndex(1)
-            if "НЕ ПРОВЕРЕН УСКОРЕНИЕМ" in trial_window.transaction_details.toPlainText():
+            if tr("НЕ ПРОВЕРЕН УСКОРЕНИЕМ") in trial_window.transaction_details.toPlainText():
                 raise RuntimeError("Measured trial was not attached to its index card")
             dml_only = next((i for i, item in enumerate(indices.candidates)
                 if item.action.key_columns == ("offering_id",) and not item.action.include_columns), None)
@@ -3987,7 +3912,11 @@ def main() -> int:
                 )
                 return 3
             smoke_log.write_text("Constructing the main window...", encoding="utf-8")
-            smoke_window = MainWindow()
+            smoke_window = MainWindow(language=requested.language)
+            if requested.language:
+                expected = {"ru": "Анализ", "en": "Analysis"}[requested.language]
+                if smoke_window.tabs.tabText(0) != expected:
+                    raise RuntimeError(f"Incorrect interface language for {requested.language}")
             smoke_sql = (PROJECT_ROOT / "examples/transactions/university-inspection.sql").read_text(encoding="utf-8-sig")
             from .transaction_inspection import inspect_transaction
             smoke_window.transaction_editor.setPlainText(smoke_sql)
@@ -4062,7 +3991,19 @@ def main() -> int:
             encoding="utf-8",
         )
         return 0
-    window = MainWindow()
+    window = MainWindow(language=requested.language)
+
+    def reopen_workspace():
+        nonlocal window
+        previous = window
+        window = MainWindow()
+        window.restoreGeometry(previous.saveGeometry())
+        window.reopen_requested.connect(reopen_workspace)
+        window.show()
+        previous.close()
+        previous.deleteLater()
+
+    window.reopen_requested.connect(reopen_workspace)
     window.show()
     warm_worker = Worker(
         _warm_inference_models,
@@ -4116,7 +4057,7 @@ def main() -> int:
         def check_rewrite_result():
             if not rewrite_state["started"] or window._query_operation_active or window._active_workers:
                 return
-            expected = "Результаты совпали" if rewrite_state["case"] == 0 else "не прошёл проверку"
+            expected = tr("Результаты совпали") if rewrite_state["case"] == 0 else tr("не прошёл проверку")
             status = window.variant_status.text()
             if expected not in status or window.sql_editor.toPlainText() != original:
                 rewrite_log.write_text("FAILED: " + status, encoding="utf-8")
@@ -4173,7 +4114,7 @@ def main() -> int:
             if not state["started"] or window._query_operation_active or window._active_workers:
                 return
             status = window.statusBar().currentMessage()
-            if not status.startswith("Быстрый ML-прогноз завершён"):
+            if not status.startswith(tr("Быстрый ML-прогноз завершён")):
                 quick_log.write_text(status, encoding="utf-8")
                 application.exit(3)
                 return

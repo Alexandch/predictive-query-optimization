@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .transaction_inspection import inspect_transaction
 from .transaction_planning import collect_transaction_plans
@@ -53,19 +54,19 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_index_report = None
         self._transaction_control = None
         self._transaction_auth_retry = None
-        self.transaction_password_button = QPushButton('Ввести пароль и повторить получение планов')
+        self.transaction_password_button = QPushButton(tr('Ввести пароль и повторить получение планов'))
         self.transaction_password_button.clicked.connect(self._retry_transaction_planning_password)
         self.transaction_password_button.hide()
         page = QWidget()
         layout = QVBoxLayout(page)
-        title = QLabel("Проверка транзакции")
+        title = QLabel(tr("Проверка транзакции"))
         title.setObjectName("pageTitle")
         layout.addWidget(title)
         full_note = (
-            "Вставьте один блок BEGIN … COMMIT/ROLLBACK. Разбор выполняется локально. "
+            tr("Вставьте один блок BEGIN … COMMIT/ROLLBACK. Разбор выполняется локально. "
             "Планы и подбор кандидатов не запускают команды и не создают индексы. "
             "SELECT-проба выполняется отдельно на подтверждённой тестовой копии. "
-            "Реальная запись доступна отдельно в «Выполнение на копиях» и «Переписывание SELECT»: ограниченные режимы с новыми одноразовыми БД."
+            "Реальная запись доступна отдельно в «Выполнение на копиях» и «Переписывание SELECT»: ограниченные режимы с новыми одноразовыми БД.")
         )
         self.transaction_guide_context = QLabel()
         self.transaction_guide_context.setTextFormat(Qt.TextFormat.PlainText)
@@ -76,11 +77,11 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_editor.setFont(QFont("Consolas", 11))
         self.transaction_editor.setPlainText("BEGIN;\nSELECT 1;\nCOMMIT;")
         actions = QHBoxLayout()
-        self.transaction_load_button = QPushButton("Открыть SQL-файл")
-        self.transaction_inspect_button = QPushButton("Разобрать транзакцию")
-        self.transaction_plan_button = QPushButton("Получить оценочные планы")
-        self.transaction_cancel_button = QPushButton("Отменить проверку")
-        self.transaction_edit_button = QPushButton("Редактировать SQL")
+        self.transaction_load_button = QPushButton(tr("Открыть SQL-файл"))
+        self.transaction_inspect_button = QPushButton(tr("Разобрать транзакцию"))
+        self.transaction_plan_button = QPushButton(tr("Получить оценочные планы"))
+        self.transaction_cancel_button = QPushButton(tr("Отменить проверку"))
+        self.transaction_edit_button = QPushButton(tr("Редактировать SQL"))
         self.transaction_edit_button.clicked.connect(
             lambda: self.transaction_workspace_mode.setCurrentIndex(
                 self.transaction_workspace_mode.findData("sql")
@@ -96,12 +97,12 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_guide_hint = QLabel()
         self.transaction_guide_hint.setTextFormat(Qt.TextFormat.PlainText)
         self.transaction_guide_hint.setWordWrap(True)
-        self.transaction_status = QLabel("Транзакция не запускалась. Начните с локального разбора.")
+        self.transaction_status = QLabel(tr("Транзакция не запускалась. Начните с локального разбора."))
         self.transaction_status.setTextFormat(Qt.TextFormat.PlainText)
         self.transaction_status.setWordWrap(True)
         self.transaction_table = QTableWidget(0, 7)
         self.transaction_table.setHorizontalHeaderLabels(
-            ["№", "Команда", "Запись", "Таблицы", "Проверка", "Узел", "Стоимость (не мс)"]
+            ["№", tr("Команда"), tr("Запись"), tr("Таблицы"), tr("Проверка"), tr("Узел"), tr("Стоимость (не мс)")]
         )
         self.transaction_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.transaction_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -112,8 +113,8 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_details = QPlainTextEdit()
         self.transaction_details.setReadOnly(True)
         self.transaction_details.setFont(QFont("Consolas", 10))
-        self.transaction_index_button = QPushButton("Подобрать общие индексы (без создания)")
-        self.transaction_index_summary = QLabel("Сначала получите оценочные планы команд.")
+        self.transaction_index_button = QPushButton(tr("Подобрать общие индексы (без создания)"))
+        self.transaction_index_summary = QLabel(tr("Сначала получите оценочные планы команд."))
         self.transaction_index_summary.setWordWrap(True)
         self.transaction_index_summary.setTextFormat(Qt.TextFormat.PlainText)
         index_actions = QHBoxLayout()
@@ -121,9 +122,9 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         index_actions.addWidget(self.transaction_index_summary, 1)
         self.transaction_index_table = QTableWidget(0, 6)
         self.transaction_index_table.setHorizontalHeaderLabels(
-            ["Ключи / таблица", "INCLUDE", "SELECT №", "Поиск в DML №", "Запись №", "Статус"])
+            [tr("Ключи / таблица"), "INCLUDE", "SELECT №", tr("Поиск в DML №"), tr("Запись №"), tr("Статус")])
         self.transaction_index_table.horizontalHeaderItem(0).setToolTip(
-            "SELECT-кандидаты отмечаются для сравнения чтений. Флажки кандидатов только для DML доступны для сценарной оценки и отдельного выполнения на одноразовых копиях; обычные SELECT-пробы их не измеряют.")
+            tr("SELECT-кандидаты отмечаются для сравнения чтений. Флажки кандидатов только для DML доступны для сценарной оценки и отдельного выполнения на одноразовых копиях; обычные SELECT-пробы их не измеряют."))
         self.transaction_index_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.transaction_index_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.transaction_index_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -144,30 +145,30 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self._build_resource_controls()
         self._build_load_controls()
         self.transaction_views = QTabWidget()
-        self.transaction_views.addTab(self.transaction_table, "Команды и планы")
-        self.transaction_views.addTab(self.transaction_index_table, "Индексные кандидаты")
-        self.transaction_views.addTab(self.transaction_trial_table, "Проба на копии")
-        self.transaction_views.addTab(self.transaction_frequency_table, "Повторы SELECT")
-        self.transaction_views.addTab(self.transaction_compare_table, "Сравнение индексов")
-        self.transaction_views.addTab(self.transaction_parameter_page, "Параметры SQL")
-        self.transaction_views.addTab(self.transaction_holdout_page, "Контроль SELECT")
-        self.transaction_views.addTab(self.transaction_write_page, "Запись и индексы")
-        self.transaction_views.addTab(self.transaction_replay_page, "Выполнение на копиях")
-        self.transaction_views.addTab(self.transaction_select_rewrite_page, "Переписывание SQL")
-        self.transaction_views.addTab(self.transaction_optimization_page, "Итоговая оптимизация")
-        self.transaction_views.addTab(self.transaction_concurrency_page, "Параллельные сессии")
-        self.transaction_views.addTab(self.transaction_resource_page, "Ресурсы транзакции")
-        self.transaction_views.addTab(self.transaction_load_page, "Нагрузка")
+        self.transaction_views.addTab(self.transaction_table, tr("Команды и планы"))
+        self.transaction_views.addTab(self.transaction_index_table, tr("Индексные кандидаты"))
+        self.transaction_views.addTab(self.transaction_trial_table, tr("Проба на копии"))
+        self.transaction_views.addTab(self.transaction_frequency_table, tr("Повторы SELECT"))
+        self.transaction_views.addTab(self.transaction_compare_table, tr("Сравнение индексов"))
+        self.transaction_views.addTab(self.transaction_parameter_page, tr("Параметры SQL"))
+        self.transaction_views.addTab(self.transaction_holdout_page, tr("Контроль SELECT"))
+        self.transaction_views.addTab(self.transaction_write_page, tr("Запись и индексы"))
+        self.transaction_views.addTab(self.transaction_replay_page, tr("Выполнение на копиях"))
+        self.transaction_views.addTab(self.transaction_select_rewrite_page, tr("Переписывание SQL"))
+        self.transaction_views.addTab(self.transaction_optimization_page, tr("Итоговая оптимизация"))
+        self.transaction_views.addTab(self.transaction_concurrency_page, tr("Параллельные сессии"))
+        self.transaction_views.addTab(self.transaction_resource_page, tr("Ресурсы транзакции"))
+        self.transaction_views.addTab(self.transaction_load_page, tr("Нагрузка"))
         layout.addLayout(actions)
         layout.addWidget(self.transaction_guide_hint)
         self._build_transaction_workspace(layout, index_actions, trial_actions, comparison_actions)
         layout.addWidget(self.transaction_status)
         layout.addWidget(self.transaction_password_button)
         full_limits = (
-            "Планы относятся к исходному состоянию БД: последующие команды не видят изменений предыдущих. "
+            tr("Планы относятся к исходному состоянию БД: последующие команды не видят изменений предыдущих. "
             "Стоимость PostgreSQL — не время в миллисекундах. Обычные индексные SELECT-пробы не выполняют DML. "
             "Полная запись и COMMIT доступны отдельно в «Выполнение на копиях» и «Переписывание SELECT» для ограниченного SQL на новых одноразовых БД. "
-            "Применения к исходной БД нет. SQL автоматически не сохраняется."
+            "Применения к исходной БД нет. SQL автоматически не сохраняется.")
         )
         self.transaction_status.setToolTip(full_limits)
         self.transaction_load_button.clicked.connect(self._load_transaction_file)
@@ -186,7 +187,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
                        self.password_edit, self.allowed_schemas_edit):
             editor.textChanged.connect(self._invalidate_transaction_plans)
         self.port_spin.valueChanged.connect(self._invalidate_transaction_plans)
-        self.tabs.insertTab(1, page, "Транзакции")
+        self.tabs.insertTab(1, page, tr("Транзакции"))
         self._sync_transaction_controls()
 
     def _sync_transaction_controls(self):
@@ -226,7 +227,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_table.setRowCount(0)
         self.transaction_frequency_table.setRowCount(0)
         self.transaction_details.clear()
-        self.transaction_status.setText("Текст изменён. Выполните локальный разбор заново; прежние планы сброшены.")
+        self.transaction_status.setText(tr("Текст изменён. Выполните локальный разбор заново; прежние планы сброшены."))
         self._sync_transaction_controls()
 
     def _invalidate_transaction_plans(self):
@@ -238,35 +239,35 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
             self.transaction_plan_report = None
             self._clear_transaction_indexes()
             self._render_transaction_inventory()
-            self.transaction_status.setText("Подключение изменено. Прежние планы сброшены; запросите их заново.")
+            self.transaction_status.setText(tr("Подключение изменено. Прежние планы сброшены; запросите их заново."))
             self._sync_transaction_controls()
 
     def _load_transaction_file(self):
         if self._query_operation_active:
             return
-        filename, _ = QFileDialog.getOpenFileName(self, "Открыть транзакцию", "", "SQL (*.sql);;Все файлы (*)")
+        filename, _ = QFileDialog.getOpenFileName(self, tr("Открыть транзакцию"), "", tr("SQL (*.sql);;Все файлы (*)"))
         if not filename:
             return
         try:
             path = Path(filename)
             if path.stat().st_size > 2_000_000:
-                raise ValueError("Файл слишком большой (лимит 2 МБ).")
+                raise ValueError(tr("Файл слишком большой (лимит 2 МБ)."))
             text = path.read_text(encoding="utf-8-sig")
             if len(text) > 500_000:
-                raise ValueError("Лимит текста — 500000 символов.")
+                raise ValueError(tr("Лимит текста — 500000 символов."))
             self.transaction_editor.setPlainText(text)
         except (OSError, UnicodeError, ValueError) as exc:
-            self.transaction_status.setText(f"Не удалось открыть файл: {exc}")
+            self.transaction_status.setText(tr('Не удалось открыть файл: {0}', exc))
 
     def _start_transaction_inspection(self):
         if self._query_operation_active or self._active_workers:
-            self.transaction_status.setText("Дождитесь завершения текущей фоновой операции.")
+            self.transaction_status.setText(tr("Дождитесь завершения текущей фоновой операции."))
             return
         from .desktop import Worker
         text = self.transaction_editor.toPlainText()
         self._invalidate_transaction()
         self._set_query_actions_enabled(False)
-        self.transaction_status.setText("Локальный разбор команд; подключения к БД нет…")
+        self.transaction_status.setText(tr("Локальный разбор команд; подключения к БД нет…"))
         worker = Worker(lambda: (text, inspect_transaction(text)))
         worker.signals.succeeded.connect(self._transaction_inspected)
         worker.signals.failed.connect(self._transaction_failed)
@@ -281,11 +282,10 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
             self._transaction_reveal_analysis()
             writes = sum(item.changes_data for item in inspection.statements)
             self.transaction_status.setText(
-                f"Разобрано команд: {len(inspection.statements)}; с записью: {writes}; "
-                f"завершение: {inspection.ending.upper()}. {inspection.effective_options.description} Ничего не выполнялось. "
+                tr('Разобрано команд: {0}; с записью: {1}; завершение: {2}. {3} Ничего не выполнялось. ', len(inspection.statements), writes, inspection.ending.upper(), inspection.effective_options.description)
                 + (self._transaction_parameter_problem if self._transaction_parameter_problem else
-                    "Заполните и примените типы/значения во вкладке «Параметры SQL»." if self._transaction_parameter_slots
-                    else "Теперь можно отдельно получить оценочные планы.")
+                    tr("Заполните и примените типы/значения во вкладке «Параметры SQL».") if self._transaction_parameter_slots
+                    else tr("Теперь можно отдельно получить оценочные планы."))
             )
         self._set_query_actions_enabled(True)
 
@@ -298,11 +298,8 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         except ValueError as exc:
             self.transaction_status.setText(str(exc))
             return
-        answer = QMessageBox.question(self, "Оценочные планы транзакции",
-            f"База: {settings.host}:{settings.port}/{settings.dbname}\n"
-            "Будут запрошены только EXPLAIN без ANALYZE в режиме READ ONLY. "
-            "Команды записи не выполняются, но планирование берёт блокировки и нагружает сервер. "
-            "Это не песочница для неизвестных функций/расширений БД. Рекомендуется тестовая копия.\nПродолжить?",
+        answer = QMessageBox.question(self, tr("Оценочные планы транзакции"),
+            tr('База: {0}:{1}/{2}\nБудут запрошены только EXPLAIN без ANALYZE в режиме READ ONLY. Команды записи не выполняются, но планирование берёт блокировки и нагружает сервер. Это не песочница для неизвестных функций/расширений БД. Рекомендуется тестовая копия.\nПродолжить?', settings.host, settings.port, settings.dbname),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
@@ -323,7 +320,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         worker.signals.succeeded.connect(self._transaction_planned)
         worker.signals.failed.connect(lambda message: self._transaction_planning_failed(message, text, settings, effective))
         self._set_query_actions_enabled(False)
-        self.transaction_status.setText("Подключение для оценочных планов; транзакция не запускается…")
+        self.transaction_status.setText(tr("Подключение для оценочных планов; транзакция не запускается…"))
         self._start_worker(worker)
 
     def _clear_transaction_auth(self):
@@ -349,9 +346,8 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         except (ValueError, TypeError):
             current = False
         if kind and current:
-            reason = 'Пароль не введён.' if kind == 'missing' else 'Сервер отклонил пароль.'
-            message = (f'{reason} Подключение: {settings.user}@{settings.host}:{settings.port}/{settings.dbname}. '
-                'Пароли не сохраняются между запусками приложения. Нажмите «Ввести пароль и повторить получение планов».')
+            reason = tr('Пароль не введён.') if kind == 'missing' else tr('Сервер отклонил пароль.')
+            message = (tr('{0} Подключение: {1}@{2}:{3}/{4}. Пароли не сохраняются между запусками приложения. Нажмите «Ввести пароль и повторить получение планов».', reason, settings.user, settings.host, settings.port, settings.dbname))
         self._transaction_failed(message)
         if kind and current:
             self._transaction_auth_retry = (text, settings, effective)
@@ -362,9 +358,8 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         if self._query_operation_active or self._active_workers or not self._transaction_auth_current():
             return
         text, settings, effective = self._transaction_auth_retry
-        secret, accepted = QInputDialog.getText(self, 'Пароль подключения',
-            f'{settings.user}@{settings.host}:{settings.port}/{settings.dbname}\n'
-            'Пароль используется только в текущем сеансе. После ввода будут повторно получены только оценочные планы.',
+        secret, accepted = QInputDialog.getText(self, tr('Пароль подключения'),
+            tr('{0}@{1}:{2}/{3}\nПароль используется только в текущем сеансе. После ввода будут повторно получены только оценочные планы.', settings.user, settings.host, settings.port, settings.dbname),
             QLineEdit.EchoMode.Password)
         if not accepted or not secret or not self._transaction_auth_current():
             return
@@ -384,7 +379,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         except ValueError:
             current_settings = None
         if not self._transaction_snapshot_current(text, effective) or settings != current_settings:
-            self.transaction_status.setText("Текст или подключение изменены. Устаревшие планы не показаны.")
+            self.transaction_status.setText(tr("Текст или подключение изменены. Устаревшие планы не показаны."))
         else:
             self.transaction_plan_report = report
             self._render_transaction_inventory()
@@ -393,12 +388,11 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
             planned = sum(item.status == "planned" for item in sql_plans)
             issue = next((item for item in sql_plans if item.status != "planned"), None)
             reason = (
-                f"\nПлан команды №{issue.number} не получен. {issue.explanation}"
+                tr('\nПлан команды №{0} не получен. {1}', issue.number, issue.explanation)
                 if issue else ""
             )
             self.transaction_status.setText(
-                f"База {report.database_name}. Получено планов {planned}/{len(sql_plans)}. "
-                f"Транзакция не запускалась, данные не изменялись.{reason}"
+                tr('База {0}. Получено планов {1}/{2}. Транзакция не запускалась, данные не изменялись.{3}', report.database_name, planned, len(sql_plans), reason)
             )
         self._set_query_actions_enabled(True)
 
@@ -429,8 +423,8 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         cancelled = self._transaction_control is not None and self._transaction_control.cancelled.is_set()
         self._transaction_control = None
         self.transaction_status.setText(
-            "Анализ транзакции отменён. Команды транзакции не выполнялись."
-            if cancelled else f"Операция не завершена; команды транзакции не выполнялись. {message}"
+            tr("Анализ транзакции отменён. Команды транзакции не выполнялись.")
+            if cancelled else tr('Операция не завершена; команды транзакции не выполнялись. {0}', message)
         )
         self._set_query_actions_enabled(True)
         self.statusBar().showMessage(self.transaction_status.text())
@@ -438,7 +432,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
     def _cancel_transaction_planning(self):
         if self._transaction_control is not None:
             self._transaction_control.cancel()
-            self.transaction_status.setText("Отмена анализа транзакции…")
+            self.transaction_status.setText(tr("Отмена анализа транзакции…"))
             self._sync_transaction_controls()
 
     def _render_transaction_inventory(self):
@@ -452,9 +446,9 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self.transaction_table.setRowCount(len(inspection.statements))
         for row, item in enumerate(inspection.statements):
             plan = plans[row] if plans else None
-            values = [str(item.number), item.kind.upper(), "да" if item.changes_data else "нет",
+            values = [str(item.number), item.kind.upper(), tr("да") if item.changes_data else tr("нет"),
                 ", ".join(item.relation_names) or "—",
-                _STATUSES[plan.status] if plan else "не запрошен",
+                tr(_STATUSES[plan.status]) if plan else tr("не запрошен"),
                 str(plan.root.get("Node Type", "—")) if plan else "—",
                 f"{plan.root['Total Cost']:,.2f}" if plan and "Total Cost" in plan.root else "—"]
             for column, value in enumerate(values):
@@ -473,23 +467,23 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         if inspection is None or not 0 <= row < len(inspection.statements):
             return
         item = inspection.statements[row]
-        lines = [f"Команда {item.number}: {item.kind.upper()}", inspection.effective_options.description, item.sql, "", "Замечания:"]
-        lines.extend("Параметры этой команды применены явно; план относится к указанным значениям."
+        lines = [tr('Команда {0}: {1}', item.number, item.kind.upper()), inspection.effective_options.description, item.sql, "", tr("Замечания:")]
+        lines.extend(tr("Параметры этой команды применены явно; план относится к указанным значениям.")
             if warning == "Unresolved parameters require explicit values before planning" and self._transaction_binding is not None
-            else _WARNINGS.get(warning, warning) for warning in item.warnings)
+            else tr(_WARNINGS.get(warning, warning)) for warning in item.warnings)
         if not item.warnings:
-            lines.append("Специальных замечаний локального разбора нет. Это не разрешение на запуск.")
+            lines.append(tr("Специальных замечаний локального разбора нет. Это не разрешение на запуск."))
         counts = Counter(name for command in inspection.statements for name in command.relation_names)
-        shared = [f"{name} ({count} команд)" for name, count in sorted(counts.items()) if count > 1]
+        shared = [tr('{0} ({1} команд)', name, count) for name, count in sorted(counts.items()) if count > 1]
         if shared:
-            lines.extend(("", "Таблицы в нескольких командах (не рекомендация индекса):", *shared))
+            lines.extend(("", tr("Таблицы в нескольких командах (не рекомендация индекса):"), *shared))
         if self.transaction_plan_report is not None:
             if self._transaction_binding is not None:
-                lines.extend(("", "SQL со значениями для этой команды:", self._transaction_binding.inspection.statements[row].sql))
+                lines.extend(("", tr("SQL со значениями для этой команды:"), self._transaction_binding.inspection.statements[row].sql))
             plan = self.transaction_plan_report.statements[row]
             lines.extend(("", plan.explanation))
             if plan.plan_json:
-                lines.extend(("План исходного состояния; не результат последовательного выполнения.",
+                lines.extend((tr("План исходного состояния; не результат последовательного выполнения."),
                               json.dumps(plan.plan_json, ensure_ascii=False, indent=2)))
         self.transaction_details.setPlainText("\n".join(lines))
 
@@ -502,7 +496,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         self._clear_transaction_trial()
         self.transaction_index_report = None
         self.transaction_index_table.setRowCount(0)
-        self.transaction_index_summary.setText("Индексные кандидаты не рассчитаны; нужны актуальные планы.")
+        self.transaction_index_summary.setText(tr("Индексные кандидаты не рассчитаны; нужны актуальные планы."))
         self.transaction_views.setCurrentIndex(0)
 
     def _show_transaction_view(self, index):
@@ -544,11 +538,8 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         except ValueError as exc:
             self.transaction_status.setText(str(exc))
             return
-        answer = QMessageBox.question(self, "Индексные кандидаты транзакции",
-            f"База: {settings.host}:{settings.port}/{settings.dbname}\n"
-            "Будут прочитаны только системные каталоги: столбцы, индексы и счётчики таблиц. "
-            "Индексы не создаются, команды транзакции не выполняются. "
-            "Результат — кандидаты для дальнейшей проверки, не доказанное ускорение.\nПродолжить?",
+        answer = QMessageBox.question(self, tr("Индексные кандидаты транзакции"),
+            tr('База: {0}:{1}/{2}\nБудут прочитаны только системные каталоги: столбцы, индексы и счётчики таблиц. Индексы не создаются, команды транзакции не выполняются. Результат — кандидаты для дальнейшей проверки, не доказанное ускорение.\nПродолжить?', settings.host, settings.port, settings.dbname),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -565,7 +556,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         worker.signals.succeeded.connect(self._transaction_indexes_ready)
         worker.signals.failed.connect(self._transaction_failed)
         self._set_query_actions_enabled(False)
-        self.transaction_status.setText("Чтение метаданных и группировка кандидатов; без создания индексов…")
+        self.transaction_status.setText(tr("Чтение метаданных и группировка кандидатов; без создания индексов…"))
         self._start_worker(worker)
 
     def _transaction_indexes_ready(self, payload):
@@ -580,14 +571,14 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         except ValueError:
             current_settings = None
         if not self._transaction_snapshot_current(text, effective) or settings != current_settings:
-            self.transaction_status.setText("Текст или подключение изменены. Устаревшие индексные кандидаты не показаны.")
+            self.transaction_status.setText(tr("Текст или подключение изменены. Устаревшие индексные кандидаты не показаны."))
         else:
             self._clear_transaction_trial()
             self.transaction_index_report = report
             self._render_transaction_indexes()
             self._transaction_reveal_analysis()
             self._render_transaction_write_inputs()
-            self.transaction_status.setText("Индексные кандидаты сгруппированы. Индексы не создавались; ускорение и цена записи не измерялись.")
+            self.transaction_status.setText(tr("Индексные кандидаты сгруппированы. Индексы не создавались; ускорение и цена записи не измерялись."))
         self._set_query_actions_enabled(True)
 
     def _render_transaction_indexes(self):
@@ -602,7 +593,7 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
                 ", ".join(action.include_columns) or "—",
                 ", ".join(str(use.statement_number) for use in item.read_uses) or "—",
                 ", ".join(str(use.statement_number) for use in item.write_lookup_uses) or "—",
-                ", ".join(str(write.statement_number) for write in item.writes) or "нет в тексте",
+                ", ".join(str(write.statement_number) for write in item.writes) or tr("нет в тексте"),
                 self._transaction_candidate_status(item)]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
@@ -617,10 +608,9 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
         covered = sum(item.status == "covered" for item in report.candidates)
         read_candidates = sum(item.status != "covered" and bool(item.read_uses) for item in report.candidates)
         self.transaction_index_summary.setText(
-            f"К проверке: {new}; уже покрыты: {covered}; всего вариантов: {len(report.candidates)}. "
-            f"С применением в SELECT: {read_candidates}. "
-            + ("Достигнут лимит 128 вариантов. " if report.truncated else "")
-            + "Это не рейтинг доказанного ускорения.")
+            tr('К проверке: {0}; уже покрыты: {1}; всего вариантов: {2}. С применением в SELECT: {3}. ', new, covered, len(report.candidates), read_candidates)
+            + (tr("Достигнут лимит 128 вариантов. ") if report.truncated else "")
+            + tr("Это не рейтинг доказанного ускорения."))
         self.transaction_views.setCurrentIndex(1)
         if report.candidates:
             self.transaction_index_table.selectRow(0)
@@ -631,52 +621,52 @@ class TransactionTabMixin(TransactionLoadMixin, TransactionResourcesMixin, Trans
             return
         report = self.transaction_index_report
         if report is None:
-            self.transaction_details.setPlainText("Индексные кандидаты не рассчитаны.")
+            self.transaction_details.setPlainText(tr("Индексные кандидаты не рассчитаны."))
             return
         row = self.transaction_index_table.currentRow()
         if not 0 <= row < len(report.candidates):
-            self.transaction_details.setPlainText("Кандидатов нет.\n\n" + "\n\n".join(report.notes))
+            self.transaction_details.setPlainText(tr("Кандидатов нет.\n\n") + "\n\n".join(report.notes))
             return
         item = report.candidates[row]
         trial = self._transaction_index_trials.get(item.action)
         from .desktop import _format_index_action
-        lines = ["КАНДИДАТ — РЕЗУЛЬТАТ ПРОБЫ SELECT НА КОПИИ" if trial else
-            "СТРУКТУРНЫЙ КАНДИДАТ — НЕ ПРОВЕРЕН УСКОРЕНИЕМ", _format_index_action(item.action),
-            "", "Структурный статус: " + _INDEX_STATUSES[item.status],
-            "Текущий статус: " + self._transaction_candidate_status(item),
-            "Самостоятельные SELECT №: " + (", ".join(str(use.statement_number) for use in item.read_uses) or "нет"),
-            "Поиск внутри команд записи/DML №: " + (", ".join(str(use.statement_number) for use in item.write_lookup_uses) or "нет")]
+        lines = [tr("КАНДИДАТ — РЕЗУЛЬТАТ ПРОБЫ SELECT НА КОПИИ") if trial else
+            tr("СТРУКТУРНЫЙ КАНДИДАТ — НЕ ПРОВЕРЕН УСКОРЕНИЕМ"), _format_index_action(item.action),
+            "", tr("Структурный статус: ") + tr(_INDEX_STATUSES[item.status]),
+            tr("Текущий статус: ") + self._transaction_candidate_status(item),
+            tr("Самостоятельные SELECT №: ") + (", ".join(str(use.statement_number) for use in item.read_uses) or tr("нет")),
+            tr("Поиск внутри команд записи/DML №: ") + (", ".join(str(use.statement_number) for use in item.write_lookup_uses) or tr("нет"))]
         if not item.read_uses:
-            lines.append("Проба SELECT недоступна: поиск в UPDATE/DELETE и изменяющих CTE не измеряется. "
-                "Это не означает, что индекс бесполезен для записи.")
+            lines.append(tr("Проба SELECT недоступна: поиск в UPDATE/DELETE и изменяющих CTE не измеряется. "
+                "Это не означает, что индекс бесполезен для записи."))
         if trial is not None:
-            lines.extend(("", f"Проба на копии {trial.copy_database}: {self._transaction_trial_status(trial)}.",
-                "Польза и цена записи не измерялись. Вывод относится только к измеренным SELECT, не всей транзакции.",
-                "Откат подтверждён." if trial.rollback_verified else "ВНИМАНИЕ: ОТКАТ НЕ ПОДТВЕРЖДЁН."))
+            lines.extend(("", tr('Проба на копии {0}: {1}.', trial.copy_database, self._transaction_trial_status(trial)),
+                tr("Польза и цена записи не измерялись. Вывод относится только к измеренным SELECT, не всей транзакции."),
+                tr("Откат подтверждён.") if trial.rollback_verified else tr("ВНИМАНИЕ: ОТКАТ НЕ ПОДТВЕРЖДЁН.")))
             if trial.readings:
-                lines.append(f"Сумма медиан SELECT: {trial.baseline_sum_ms:.3f} → {trial.indexed_sum_ms:.3f} мс.")
+                lines.append(tr('Сумма медиан SELECT: {0:.3f} → {1:.3f} мс.', trial.baseline_sum_ms, trial.indexed_sum_ms))
             lines.extend(trial.reasons)
         if item.covered_by:
-            lines.append("Подходящие существующие индексы: " + ", ".join(item.covered_by) + ". Новый дубликат не предлагается.")
+            lines.append(tr("Подходящие существующие индексы: ") + ", ".join(item.covered_by) + tr(". Новый дубликат не предлагается."))
         elif item.key_covered_by:
-            lines.append("Ключи уже покрыты: " + ", ".join(item.key_covered_by)
-                + ". Только ради INCLUDE новый индекс может оказаться неоправданным.")
-        lines.extend(("", "Потенциальные применения (не подтверждение использования):"))
+            lines.append(tr("Ключи уже покрыты: ") + ", ".join(item.key_covered_by)
+                + tr(". Только ради INCLUDE новый индекс может оказаться неоправданным."))
+        lines.extend(("", tr("Потенциальные применения (не подтверждение использования):")))
         for use in item.uses:
-            kind = use.statement_kind.upper() + (" / команда с записью" if use.changes_data else " / самостоятельное чтение")
-            lines.append(f"Команда {use.statement_number} ({kind}): {use.reason}")
+            kind = use.statement_kind.upper() + (tr(" / команда с записью") if use.changes_data else tr(" / самостоятельное чтение"))
+            lines.append(tr('Команда {0} ({1}): {2}', use.statement_number, kind, use.reason))
             if use.observed_scan_nodes:
-                lines.append("Узлы исходного плана: " + ", ".join(use.observed_scan_nodes))
-        lines.extend(("", "Операции записи в эту таблицу:"))
+                lines.append(tr("Узлы исходного плана: ") + ", ".join(use.observed_scan_nodes))
+        lines.extend(("", tr("Операции записи в эту таблицу:")))
         if not item.writes:
-            lines.append("В данном тексте не найдены. Это не означает отсутствия записей в рабочей нагрузке.")
+            lines.append(tr("В данном тексте не найдены. Это не означает отсутствия записей в рабочей нагрузке."))
         for write in item.writes:
-            lines.append(f"Команда {write.statement_number} ({write.kind.upper()}): {write.explanation}")
+            lines.append(tr('Команда {0} ({1}): {2}', write.statement_number, write.kind.upper(), write.explanation))
         relation = item.relation
-        lines.extend(("", f"Таблица: оценочно {relation.estimated_rows:,.0f} строк; размер отношения {relation.size_bytes / 1024 / 1024:.2f} МиБ (для секционированных таблиц не сумма секций).",
-            f"Счётчики таблицы после сброса статистики: INSERT={relation.inserts}, UPDATE={relation.updates}, DELETE={relation.deletes}, HOT UPDATE={relation.hot_updates}.",
-            "Это не частоты и не число операций/строк данной транзакции. " + (
-                f"Размер пробного индекса на копии: {trial.index_size_bytes / 1024 / 1024:.2f} МиБ."
-                if trial is not None and trial.index_size_bytes else "Размер нового индекса не измерен."),
+        lines.extend(("", tr('Таблица: оценочно {0:,.0f} строк; размер отношения {1:.2f} МиБ (для секционированных таблиц не сумма секций).', relation.estimated_rows, relation.size_bytes / 1024 / 1024),
+            tr('Счётчики таблицы после сброса статистики: INSERT={0}, UPDATE={1}, DELETE={2}, HOT UPDATE={3}.', relation.inserts, relation.updates, relation.deletes, relation.hot_updates),
+            tr("Это не частоты и не число операций/строк данной транзакции. ") + (
+                tr('Размер пробного индекса на копии: {0:.2f} МиБ.', trial.index_size_bytes / 1024 / 1024)
+                if trial is not None and trial.index_size_bytes else tr("Размер нового индекса не измерен.")),
             "", *report.notes))
         self.transaction_details.setPlainText("\n".join(lines))

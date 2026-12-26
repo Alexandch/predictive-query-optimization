@@ -15,6 +15,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .i18n import tr
+
 
 def collapsible_notice(title, text):
     panel = QWidget()
@@ -44,26 +46,26 @@ class TransactionWorkspaceMixin:
         self, layout, index_actions, trial_actions, comparison_actions
     ):
         controls = QHBoxLayout()
-        controls.addWidget(QLabel("Вид:"))
+        controls.addWidget(QLabel(tr("Вид:")))
         self.transaction_workspace_mode = QComboBox()
         for label, mode in (
-            ("SQL транзакции", "sql"),
-            ("Анализ и проверки", "analysis"),
-            ("SQL + анализ", "split"),
-            ("Подробный протокол", "report"),
+            (tr("SQL транзакции"), "sql"),
+            (tr("Анализ и проверки"), "analysis"),
+            (tr("SQL + анализ"), "split"),
+            (tr("Подробный протокол"), "report"),
         ):
             self.transaction_workspace_mode.addItem(label, mode)
         self.transaction_workspace_mode.setToolTip(
-            "В режиме «SQL + анализ» высоту панелей можно менять перетягиванием разделителя."
+            tr("В режиме «SQL + анализ» высоту панелей можно менять перетягиванием разделителя.")
         )
         controls.addWidget(self.transaction_workspace_mode)
-        self.transaction_protocol_check = QCheckBox("Протокол рядом")
+        self.transaction_protocol_check = QCheckBox(tr("Протокол рядом"))
         self.transaction_protocol_check.setChecked(
             str(self.preferences.value("transaction_protocol_beside", "false")).lower()
             in {"true", "1"}
         )
         controls.addWidget(self.transaction_protocol_check)
-        self.transaction_protocol_button = QPushButton("Открыть протокол")
+        self.transaction_protocol_button = QPushButton(tr("Открыть протокол"))
         controls.addWidget(self.transaction_protocol_button)
         controls.addStretch()
         layout.addLayout(controls)
@@ -71,7 +73,7 @@ class TransactionWorkspaceMixin:
         self.transaction_workspace_splitter = QSplitter(Qt.Orientation.Vertical)
         self.transaction_workspace_splitter.setHandleWidth(8)
         self.transaction_workspace_splitter.setChildrenCollapsible(False)
-        source = self.transaction_source_panel = QGroupBox("Исходная транзакция")
+        source = self.transaction_source_panel = QGroupBox(tr("Исходная транзакция"))
         source_layout = QVBoxLayout(source)
         self.transaction_editor.setMinimumHeight(100)
         source_layout.addWidget(self.transaction_editor)
@@ -115,10 +117,10 @@ class TransactionWorkspaceMixin:
         self.transaction_result_splitter.setHandleWidth(8)
         self.transaction_result_splitter.setChildrenCollapsible(False)
         self.transaction_result_splitter.addWidget(self.transaction_views)
-        protocol = self.transaction_protocol_panel = QGroupBox("Подробный протокол")
+        protocol = self.transaction_protocol_panel = QGroupBox(tr("Подробный протокол"))
         protocol_layout = QVBoxLayout(protocol)
         self.transaction_details.setPlaceholderText(
-            "Выберите команду или результат проверки."
+            tr("Выберите команду или результат проверки.")
         )
         protocol_layout.addWidget(self.transaction_details)
         self.transaction_result_splitter.addWidget(protocol)
@@ -134,7 +136,7 @@ class TransactionWorkspaceMixin:
                 "QSplitter::handle:hover { background: #60a5fa; }"
             )
             splitter.handle(1).setToolTip(
-                "Перетащите разделитель, чтобы изменить размеры панелей."
+                tr("Перетащите разделитель, чтобы изменить размеры панелей.")
             )
         self.transaction_workspace_splitter.setStretchFactor(0, 1)
         self.transaction_workspace_splitter.setStretchFactor(1, 3)
@@ -234,7 +236,7 @@ class TransactionWorkspaceMixin:
         )
         self.transaction_protocol_check.setEnabled(mode in {"split", "analysis"})
         self.transaction_protocol_button.setText(
-            "Вернуться к работе" if report_only else "Открыть протокол"
+            tr("Вернуться к работе") if report_only else tr("Открыть протокол")
         )
         if mode == "split" and self._last_transaction_mode != "split":
             self.transaction_workspace_splitter.setSizes(
@@ -318,15 +320,15 @@ class TransactionWorkspaceMixin:
         self._transaction_workspace_tools()
 
         if settings is None:
-            target = "Подключение не настроено"
+            target = tr("Подключение не настроено")
         elif lab:
-            target = f"Рабочая копия · {settings.dbname}  |  Эталон · {lab['stand']['reference_database']}"
+            target = tr('Рабочая копия · {0}  |  Эталон · {1}', settings.dbname, lab['stand']['reference_database'])
         else:
-            target = f"Выбранная БД · {settings.dbname} @ {settings.host}:{settings.port}"
+            target = tr('Выбранная БД · {0} @ {1}:{2}', settings.dbname, settings.host, settings.port)
         self.transaction_guide_context.setText(target)
         caption, action, hint = self._transaction_guide_step(settings, lab, selected)
         if busy:
-            hint = "Выполняется проверка. Ход операции показан под рабочей областью."
+            hint = tr("Выполняется проверка. Ход операции показан под рабочей областью.")
         self._transaction_guide_action = action
         self.transaction_next_button.setText(caption or "")
         self.transaction_next_button.setVisible(bool(caption) and not self._advanced_mode)
@@ -340,50 +342,50 @@ class TransactionWorkspaceMixin:
 
         if self.transaction_inspection is None:
             action = self.transaction_inspect_button.click if self.transaction_editor.toPlainText().strip() else None
-            return "Разобрать транзакцию", action, "Вставьте SQL или откройте файл. Разбор выполняется локально."
+            return tr("Разобрать транзакцию"), action, tr("Вставьте SQL или откройте файл. Разбор выполняется локально.")
         if self._transaction_parameter_problem:
             return None, None, self._transaction_parameter_problem
         if self._transaction_parameter_slots and self._transaction_binding is None:
             page = self.transaction_parameter_page
-            hint = "Укажите типы и значения параметров, затем примените их локально."
+            hint = tr("Укажите типы и значения параметров, затем примените их локально.")
             return (None, None, hint) if selected is page else (
-                "Заполнить параметры", lambda: open_section(page), hint
+                tr("Заполнить параметры"), lambda: open_section(page), hint
             )
         if settings is None:
-            return "Настроить подключение", self._workflow_open_settings, "Подключитесь к PostgreSQL, чтобы получить планы."
+            return tr("Настроить подключение"), self._workflow_open_settings, tr("Подключитесь к PostgreSQL, чтобы получить планы.")
         if self._transaction_auth_current():
-            return None, None, "Для получения планов введите пароль текущего подключения."
+            return None, None, tr("Для получения планов введите пароль текущего подключения.")
         result_pages = tuple(page for report, page in (
             (self.transaction_optimization_report, self.transaction_optimization_page),
             (self.transaction_select_rewrite_report, self.transaction_select_rewrite_page),
             (self.transaction_replay_report, self.transaction_replay_page),
         ) if report is not None)
         if selected in result_pages:
-            return None, None, "Сравните время до и после и проверьте результат сверки данных."
+            return None, None, tr("Сравните время до и после и проверьте результат сверки данных.")
         if selected is self.transaction_replay_page:
-            return None, None, "Проверьте эталон и запустите сравнение на одноразовых копиях."
+            return None, None, tr("Проверьте эталон и запустите сравнение на одноразовых копиях.")
         if selected is self.transaction_select_rewrite_page or selected is self.transaction_optimization_page:
-            return None, None, "Подготовьте изменения и проверьте их влияние на всю транзакцию."
+            return None, None, tr("Подготовьте изменения и проверьте их влияние на всю транзакцию.")
         if result_pages:
-            return "Открыть результат", lambda: open_section(result_pages[0]), "Просмотрите замеры и итог сверки данных."
+            return tr("Открыть результат"), lambda: open_section(result_pages[0]), tr("Просмотрите замеры и итог сверки данных.")
         if self.transaction_plan_report is None:
-            return "Получить планы", self.transaction_plan_button.click, "PostgreSQL построит планы без выполнения команд."
+            return tr("Получить планы"), self.transaction_plan_button.click, tr("PostgreSQL построит планы без выполнения команд.")
         if not any(plan.status == "planned" for plan in self.transaction_plan_report.statements):
-            return "Повторить получение планов", self.transaction_plan_button.click, "Откройте «Команды и планы», чтобы увидеть причины отказа."
+            return tr("Повторить получение планов"), self.transaction_plan_button.click, tr("Откройте «Команды и планы», чтобы увидеть причины отказа.")
         if self.transaction_index_report is None:
-            return "Подобрать индексы", self.transaction_index_button.click, "По планам будут подобраны кандидаты для проверки на копиях."
+            return tr("Подобрать индексы"), self.transaction_index_button.click, tr("По планам будут подобраны кандидаты для проверки на копиях.")
         if not any(item.status != "covered" for item in self.transaction_index_report.candidates):
-            return "Перейти к переписыванию", lambda: open_section(self.transaction_select_rewrite_page), (
-                "Новых индексных кандидатов нет. Можно проверить замену SQL."
+            return tr("Перейти к переписыванию"), lambda: open_section(self.transaction_select_rewrite_page), (
+                tr("Новых индексных кандидатов нет. Можно проверить замену SQL.")
             )
         count = len(self._replay_actions())
         if not 1 <= count <= 2:
-            hint = f"Выберите 1–2 индекса флажками в первой колонке. Сейчас выбрано {count}."
+            hint = tr('Выберите 1–2 индекса флажками в первой колонке. Сейчас выбрано {0}.', count)
             return (None, None, hint) if selected is self.transaction_index_table else (
-                "Выбрать индексы", lambda: open_section(self.transaction_index_table), hint
+                tr("Выбрать индексы"), lambda: open_section(self.transaction_index_table), hint
             )
         if not lab and not self.transaction_replay_reference.text().strip():
-            return "Подготовить тестовый стенд", self._workflow_show_home, "Для замеров нужен отдельный эталон на тестовом сервере."
-        return "Сравнить на копиях", lambda: open_section(self.transaction_replay_page), (
-            "Будет сравниваться время всей транзакции с выбранными индексами и без них."
+            return tr("Подготовить тестовый стенд"), self._workflow_show_home, tr("Для замеров нужен отдельный эталон на тестовом сервере.")
+        return tr("Сравнить на копиях"), lambda: open_section(self.transaction_replay_page), (
+            tr("Будет сравниваться время всей транзакции с выбранными индексами и без них.")
         )

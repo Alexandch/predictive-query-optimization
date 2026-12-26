@@ -9,6 +9,8 @@ from PyQt6.QtCore import QEvent, QObject, QRect, QTimer
 from PyQt6.QtGui import QColor, QTextCursor, QTextFormat
 from PyQt6.QtWidgets import QTextEdit, QToolTip
 
+from .i18n import tr
+
 
 COLORS = {"changed": "#514219", "added": "#174532", "removed": "#582735"}
 MAX_CHARACTERS = 500_000
@@ -30,7 +32,7 @@ class LineChange:
         if len(previous) > 6000:
             previous = previous[:6000] + "\n…"
         return (
-            f"<b>{escape(self.caption)}</b>"
+            f"<b>{escape(tr(self.caption))}</b>"
             f'<pre style="white-space: pre-wrap;">{escape(previous)}</pre>'
         )
 
@@ -74,7 +76,7 @@ def compare_sql_lines(original, variant):
         for line in range(j1, j2):
             variant_marks[line] = (
                 LineChange(
-                    "added", "В исходном SQL этой строки не было.", "Добавленная строка"
+                    "added", tr("В исходном SQL этой строки не было."), tr("Добавленная строка")
                 )
                 if tag == "insert"
                 else LineChange("changed", previous)
@@ -82,14 +84,14 @@ def compare_sql_lines(original, variant):
         if tag == "delete":
             anchor = min(j1, len(right) - 1)
             caption = (
-                "Удалено перед этой строкой"
+                tr("Удалено перед этой строкой")
                 if j1 < len(right)
-                else "Удалено после этой строки"
+                else tr("Удалено после этой строки")
             )
             existing = variant_marks.get(anchor)
             if existing:
                 previous = existing.previous + "\n" + previous
-                caption = "Исходный фрагмент, включая удалённые строки"
+                caption = tr("Исходный фрагмент, включая удалённые строки")
             variant_marks[anchor] = LineChange("changed", previous, caption)
     return source_marks, variant_marks
 
@@ -112,8 +114,8 @@ class SQLDiffView(QObject):
             editor.viewport().installEventFilter(self)
             editor.textChanged.connect(self._schedule)
         variant.setAccessibleDescription(
-            "Изменённые строки выделены жёлтым, добавленные зелёным; "
-            "удалённые строки слева красным. При наведении показан исходный вариант."
+            tr("Изменённые строки выделены жёлтым, добавленные зелёным; "
+            "удалённые строки слева красным. При наведении показан исходный вариант.")
         )
         self.refresh()
 
@@ -189,7 +191,7 @@ class SQLDiffView(QObject):
             elif self.limited:
                 QToolTip.showText(
                     event.globalPos(),
-                    "Подсветка отключена для SQL больше 5000 строк или 500000 символов.",
+                    tr("Подсветка отключена для SQL больше 5000 строк или 500000 символов."),
                     editor.viewport(),
                 )
             else:

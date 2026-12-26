@@ -7,6 +7,7 @@ from enum import StrEnum
 import hashlib
 from typing import Any, Sequence
 
+from .i18n import tr
 from .explain import _assert_read_only_query
 from .plan_features import _unwrap_explain, _walk_nodes
 
@@ -92,10 +93,10 @@ def _recommend_join_fixes(destination, joins, where, exp) -> None:
                     RecommendationCategory.JOIN,
                     "cartesian-join",
                     RecommendationPriority.HIGH,
-                    "Проверить декартово соединение",
-                    f"JOIN с источником «{alias}» не содержит ON/USING ({kind or 'implicit'} JOIN).",
-                    "Добавьте условие связи либо подтвердите, что произведение строк действительно требуется.",
-                    "Сравните количество строк и Total Cost в EXPLAIN до и после добавления условия.",
+                    tr("Проверить декартово соединение"),
+                    tr('JOIN с источником «{0}» не содержит ON/USING ({1} JOIN).', alias, kind or 'implicit'),
+                    tr("Добавьте условие связи либо подтвердите, что произведение строк действительно требуется."),
+                    tr("Сравните количество строк и Total Cost в EXPLAIN до и после добавления условия."),
                 )
             )
 
@@ -105,10 +106,10 @@ def _recommend_join_fixes(destination, joins, where, exp) -> None:
                     RecommendationCategory.JOIN,
                     "expression-on-join-key",
                     RecommendationPriority.MEDIUM,
-                    "Убрать функцию или CAST с ключа JOIN",
-                    f"Условие соединения с «{alias}» вычисляет выражение над ключом.",
-                    "Согласуйте типы столбцов в схеме или вынесите нормализованное значение в отдельный столбец.",
-                    "Проверьте, исчезли ли вычисления из Join Filter/Hash Cond и уменьшилось ли фактическое время.",
+                    tr("Убрать функцию или CAST с ключа JOIN"),
+                    tr('Условие соединения с «{0}» вычисляет выражение над ключом.', alias),
+                    tr("Согласуйте типы столбцов в схеме или вынесите нормализованное значение в отдельный столбец."),
+                    tr("Проверьте, исчезли ли вычисления из Join Filter/Hash Cond и уменьшилось ли фактическое время."),
                 )
             )
 
@@ -121,10 +122,10 @@ def _recommend_join_fixes(destination, joins, where, exp) -> None:
                         RecommendationCategory.JOIN,
                         "left-join-null-rejected",
                         RecommendationPriority.MEDIUM,
-                        "Проверить LEFT JOIN, превращённый фильтром в INNER JOIN",
-                        f"WHERE отбрасывает NULL правой стороны «{alias}» по столбцам: {columns}.",
-                        "Если строки без соответствия не нужны, явно используйте INNER JOIN; иначе перенесите допустимый фильтр в ON.",
-                        "Сначала проверьте равенство результатов через EXCEPT ALL в обе стороны.",
+                        tr("Проверить LEFT JOIN, превращённый фильтром в INNER JOIN"),
+                        tr('WHERE отбрасывает NULL правой стороны «{0}» по столбцам: {1}.', alias, columns),
+                        tr("Если строки без соответствия не нужны, явно используйте INNER JOIN; иначе перенесите допустимый фильтр в ON."),
+                        tr("Сначала проверьте равенство результатов через EXCEPT ALL в обе стороны."),
                     )
                 )
 
@@ -148,10 +149,10 @@ def _recommend_aggregation_fixes(
                     RecommendationCategory.AGGREGATION,
                     "non-aggregate-having-filter",
                     RecommendationPriority.MEDIUM,
-                    "Перенести неагрегатный фильтр из HAVING в WHERE",
-                    f"До агрегации можно применить условие: {predicates}.",
-                    "Отфильтруйте исходные строки до GROUP BY, сохранив агрегатные условия в HAVING.",
-                    "Докажите равенство результатов и сравните число строк на входе Aggregate.",
+                    tr("Перенести неагрегатный фильтр из HAVING в WHERE"),
+                    tr('До агрегации можно применить условие: {0}.', predicates),
+                    tr("Отфильтруйте исходные строки до GROUP BY, сохранив агрегатные условия в HAVING."),
+                    tr("Докажите равенство результатов и сравните число строк на входе Aggregate."),
                 )
             )
 
@@ -200,14 +201,12 @@ def _recommend_aggregation_fixes(
                 RecommendationCategory.AGGREGATION,
                 "distinct-after-large-join",
                 RecommendationPriority.MEDIUM,
-                "Предварительно агрегировать источники DISTINCT",
-                f"После соединений вычисляются {expressions}; источники: "
-                f"{sources or 'не определены'}. Оценочный поток всех узлов плана "
-                f"содержит {estimated_rows_all:,.0f} строк.",
-                "Сначала сгруппируйте перечисленные дочерние таблицы по ключам "
+                tr("Предварительно агрегировать источники DISTINCT"),
+                tr('После соединений вычисляются {0}; источники: {1}. Оценочный поток всех узлов плана содержит {2:,.0f} строк.', expressions, sources or tr('не определены'), estimated_rows_all),
+                tr("Сначала сгруппируйте перечисленные дочерние таблицы по ключам "
                 "соединения в отдельных CTE, затем присоедините компактные итоги. "
-                "Не удаляйте DISTINCT без проверки эквивалентности.",
-                "Сравните HashAggregate/Sort memory, временные блоки и Execution Time через EXPLAIN ANALYZE.",
+                "Не удаляйте DISTINCT без проверки эквивалентности."),
+                tr("Сравните HashAggregate/Sort memory, временные блоки и Execution Time через EXPLAIN ANALYZE."),
             )
         )
 
@@ -217,10 +216,10 @@ def _recommend_aggregation_fixes(
                 RecommendationCategory.AGGREGATION,
                 "distinct-masks-join-multiplication",
                 RecommendationPriority.LOW,
-                "Проверить DISTINCT после JOIN",
-                "SELECT DISTINCT может маскировать размножение строк соединением.",
-                "Если нужны только факты существования связанных строк, рассмотрите EXISTS; иначе проверьте кардинальность JOIN.",
-                "Сравните результаты через EXCEPT ALL и число строк до Unique/HashAggregate.",
+                tr("Проверить DISTINCT после JOIN"),
+                tr("SELECT DISTINCT может маскировать размножение строк соединением."),
+                tr("Если нужны только факты существования связанных строк, рассмотрите EXISTS; иначе проверьте кардинальность JOIN."),
+                tr("Сравните результаты через EXCEPT ALL и число строк до Unique/HashAggregate."),
             )
         )
 
@@ -235,10 +234,10 @@ def _recommend_aggregation_fixes(
                     RecommendationCategory.AGGREGATION,
                     "aggregate-spill-to-disk",
                     RecommendationPriority.HIGH,
-                    "Устранить сброс агрегации на диск",
-                    f"Aggregate использовал {batches} партий и {disk_usage:,} КиБ диска.",
-                    "Сократите вход до GROUP BY, проверьте лишние DISTINCT и только затем рассмотрите локальный work_mem.",
-                    "Повторите EXPLAIN (ANALYZE, BUFFERS) и проверьте Disk Usage=0 и отсутствие временных блоков.",
+                    tr("Устранить сброс агрегации на диск"),
+                    tr('Aggregate использовал {0} партий и {1:,} КиБ диска.', batches, disk_usage),
+                    tr("Сократите вход до GROUP BY, проверьте лишние DISTINCT и только затем рассмотрите локальный work_mem."),
+                    tr("Повторите EXPLAIN (ANALYZE, BUFFERS) и проверьте Disk Usage=0 и отсутствие временных блоков."),
                 )
             )
             break
@@ -301,29 +300,21 @@ def _recommend_aggregate_join_fanout(
     aggregation_steps = []
     for alias in affected:
         label, keys = joined_sources[alias]
-        key_text = ", ".join(keys) if keys else "ключу соединения"
-        source_descriptions.append(f"{label} по {key_text}")
-        aggregation_steps.append(f"{label} по {key_text}")
+        key_text = ", ".join(keys) if keys else tr("ключу соединения")
+        source_descriptions.append(tr('{0} по {1}', label, key_text))
+        aggregation_steps.append(tr('{0} по {1}', label, key_text))
 
     destination.append(
         StructuralRecommendation(
             RecommendationCategory.AGGREGATION,
             "aggregate-after-multiple-one-to-many-joins",
             RecommendationPriority.HIGH,
-            "Устранить размножение строк до итоговой агрегации",
-            "Несколько дочерних потоков участвуют в агрегатах после общего JOIN: "
-            f"{'; '.join(source_descriptions)}. Поток плана содержит примерно "
-            f"{estimated_rows_all:,.0f} строк. Выражения "
-            f"{', '.join(sensitive_aggregates[:3])} могут суммировать повторённые "
-            "строки; DISTINCT защищает только те агрегаты, где он указан явно.",
-            "Сначала сформируйте отдельные CTE для дочерних источников ("
-            f"{'; '.join(aggregation_steps)}), сократите каждый до требуемых "
-            "ключей/итогов и только затем присоедините результаты к основной "
-            "таблице. Для COUNT(DISTINCT ...) сохраните сами уникальные ключи, "
-            "если итоговая группировка шире одного заказа.",
-            "Сначала зафиксируйте ожидаемую бизнес-семантику сумм: исходный запрос "
+            tr("Устранить размножение строк до итоговой агрегации"),
+            tr('Несколько дочерних потоков участвуют в агрегатах после общего JOIN: {0}. Поток плана содержит примерно {1:,.0f} строк. Выражения {2} могут суммировать повторённые строки; DISTINCT защищает только те агрегаты, где он указан явно.', '; '.join(source_descriptions), estimated_rows_all, ', '.join(sensitive_aggregates[:3])),
+            tr('Сначала сформируйте отдельные CTE для дочерних источников ({0}), сократите каждый до требуемых ключей/итогов и только затем присоедините результаты к основной таблице. Для COUNT(DISTINCT ...) сохраните сами уникальные ключи, если итоговая группировка шире одного заказа.', '; '.join(aggregation_steps)),
+            tr("Сначала зафиксируйте ожидаемую бизнес-семантику сумм: исходный запрос "
             "уже может завышать их из-за JOIN. Затем сравните итоги по нескольким "
-            "заказам и группам и измерьте оба варианта через EXPLAIN ANALYZE.",
+            "заказам и группам и измерьте оба варианта через EXPLAIN ANALYZE."),
         )
     )
     return True
@@ -340,10 +331,10 @@ def _recommend_join_plan_fixes(destination, nodes) -> None:
                     RecommendationCategory.JOIN,
                     "large-nested-loop",
                     RecommendationPriority.MEDIUM,
-                    "Проверить большой Nested Loop",
-                    f"Узел Nested Loop обрабатывает примерно {rows * loops:,.0f} строк с учётом циклов.",
-                    "Проверьте оценки кардинальности, статистику ANALYZE и доступность индекса на внутреннем ключе; не отключайте алгоритм планировщика глобально.",
-                    "Сравните Actual Rows с Plan Rows и Execution Time после обновления статистики или изменения запроса.",
+                    tr("Проверить большой Nested Loop"),
+                    tr('Узел Nested Loop обрабатывает примерно {0:,.0f} строк с учётом циклов.', rows * loops),
+                    tr("Проверьте оценки кардинальности, статистику ANALYZE и доступность индекса на внутреннем ключе; не отключайте алгоритм планировщика глобально."),
+                    tr("Сравните Actual Rows с Plan Rows и Execution Time после обновления статистики или изменения запроса."),
                 )
             )
             break
@@ -354,10 +345,10 @@ def _recommend_join_plan_fixes(destination, nodes) -> None:
                     RecommendationCategory.JOIN,
                     "hash-join-multiple-batches",
                     RecommendationPriority.HIGH,
-                    "Сократить разбиение Hash Join на партии",
-                    f"Хеш-таблица соединения использовала {batches} партий, что указывает на нехватку памяти или большой вход.",
-                    "Сократите вход фильтрами/предагрегацией; затем оцените локальное увеличение work_mem для этого отчёта.",
-                    "Повторите EXPLAIN (ANALYZE, BUFFERS) и добейтесь Hash Batches=1 без ухудшения других запросов.",
+                    tr("Сократить разбиение Hash Join на партии"),
+                    tr('Хеш-таблица соединения использовала {0} партий, что указывает на нехватку памяти или большой вход.', batches),
+                    tr("Сократите вход фильтрами/предагрегацией; затем оцените локальное увеличение work_mem для этого отчёта."),
+                    tr("Повторите EXPLAIN (ANALYZE, BUFFERS) и добейтесь Hash Batches=1 без ухудшения других запросов."),
                 )
             )
             break
@@ -373,10 +364,10 @@ def _recommend_sort_fixes(destination, tree, nodes, exp) -> None:
                     RecommendationCategory.SORT,
                     "large-offset-pagination",
                     RecommendationPriority.HIGH,
-                    "Заменить большой OFFSET на keyset-пагинацию",
-                    f"Запрос пропускает {value:,} уже найденных и отсортированных строк.",
-                    "Передавайте последнее значение стабильного ORDER BY и фильтруйте следующую страницу сравнением по ключу.",
-                    "Сравните Execution Time для первой и глубокой страницы; добавьте уникальный tie-breaker в ORDER BY.",
+                    tr("Заменить большой OFFSET на keyset-пагинацию"),
+                    tr('Запрос пропускает {0:,} уже найденных и отсортированных строк.', value),
+                    tr("Передавайте последнее значение стабильного ORDER BY и фильтруйте следующую страницу сравнением по ключу."),
+                    tr("Сравните Execution Time для первой и глубокой страницы; добавьте уникальный tie-breaker в ORDER BY."),
                 )
             )
 
@@ -389,10 +380,10 @@ def _recommend_sort_fixes(destination, tree, nodes, exp) -> None:
                     RecommendationCategory.SORT,
                     "subquery-order-without-limit",
                     RecommendationPriority.MEDIUM,
-                    "Убрать ORDER BY из подзапроса без LIMIT",
-                    "Внутренняя сортировка не гарантирует порядок внешнего результата и может быть лишней.",
-                    "Оставьте окончательный ORDER BY на внешнем уровне, если порядок действительно нужен.",
-                    "Проверьте отсутствие внутреннего Sort в EXPLAIN и равенство мультимножества строк.",
+                    tr("Убрать ORDER BY из подзапроса без LIMIT"),
+                    tr("Внутренняя сортировка не гарантирует порядок внешнего результата и может быть лишней."),
+                    tr("Оставьте окончательный ORDER BY на внешнем уровне, если порядок действительно нужен."),
+                    tr("Проверьте отсутствие внутреннего Sort в EXPLAIN и равенство мультимножества строк."),
                 )
             )
             break
@@ -408,10 +399,10 @@ def _recommend_sort_fixes(destination, tree, nodes, exp) -> None:
                     RecommendationCategory.SORT,
                     "sort-spill-to-disk",
                     RecommendationPriority.HIGH,
-                    "Устранить сброс сортировки на диск",
-                    f"PostgreSQL сообщил Sort Method={method or 'unknown'}, Sort Space Type={space_type or 'unknown'}.",
-                    "Сначала сократите строки до сортировки; затем рассмотрите покрывающий порядок индекса или локальную настройку work_mem.",
-                    "Повторите EXPLAIN (ANALYZE, BUFFERS) и убедитесь, что Sort Space Type стал Memory.",
+                    tr("Устранить сброс сортировки на диск"),
+                    tr('PostgreSQL сообщил Sort Method={0}, Sort Space Type={1}.', method or 'unknown', space_type or 'unknown'),
+                    tr("Сначала сократите строки до сортировки; затем рассмотрите покрывающий порядок индекса или локальную настройку work_mem."),
+                    tr("Повторите EXPLAIN (ANALYZE, BUFFERS) и убедитесь, что Sort Space Type стал Memory."),
                 )
             )
             break
@@ -454,11 +445,10 @@ def _recommend_materialized_view(
             RecommendationCategory.MATERIALIZED_VIEW,
             "expensive-summary-materialization",
             RecommendationPriority.MEDIUM,
-            "Рассмотреть материализованное представление для сводного запроса",
-            f"Агрегация соединяет {len(physical_tables)} таблицы; Total Cost={estimated_cost:,.2f}, "
-            f"прогноз={float(predicted_time_ms or 0):,.2f} мс.",
-            "Используйте materialized view только для часто повторяемого и допустимо устаревающего отчёта; задайте расписание REFRESH.",
-            "Измерьте чтение из представления, стоимость REFRESH, размер и допустимую задержку данных на отдельной копии БД.",
+            tr("Рассмотреть материализованное представление для сводного запроса"),
+            tr('Агрегация соединяет {0} таблицы; Total Cost={1:,.2f}, прогноз={2:,.2f} мс.', len(physical_tables), estimated_cost, float(predicted_time_ms or 0)),
+            tr("Используйте materialized view только для часто повторяемого и допустимо устаревающего отчёта; задайте расписание REFRESH."),
+            tr("Измерьте чтение из представления, стоимость REFRESH, размер и допустимую задержку данных на отдельной копии БД."),
             suggested_sql,
         )
     )

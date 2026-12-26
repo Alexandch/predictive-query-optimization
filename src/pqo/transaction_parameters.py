@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlglot import exp, parse_one
 
+from .i18n import tr
 from .transaction_inspection import TransactionInspection, inspect_transaction, render_transaction_statement
 from .transaction_context import CONTROL_KINDS
 
@@ -53,7 +54,7 @@ def _position(parameter):
     literal = parameter.this
     if (not isinstance(literal, exp.Literal) or literal.is_string
             or not re.fullmatch(r"[1-9][0-9]*", str(literal.this)) or not 1 <= int(literal.this) <= 64):
-        raise ValueError("Поддерживаются только позиционные параметры PostgreSQL $1–$64.")
+        raise ValueError(tr("Поддерживаются только позиционные параметры PostgreSQL $1–$64."))
     return int(literal.this)
 
 
@@ -65,72 +66,72 @@ def discover_transaction_parameters(sql_text):
             continue
         tree = parse_one(item.sql, read="postgres")
         if tree.find(exp.Placeholder) is not None:
-            raise ValueError("Пока поддерживаются только параметры $1, $2, …; :name и ? не поддерживаются.")
+            raise ValueError(tr("Пока поддерживаются только параметры $1, $2, …; :name и ? не поддерживаются."))
         positions = sorted({_position(node) for node in tree.find_all(exp.Parameter)})
         if positions and positions != list(range(1, max(positions) + 1)):
-            raise ValueError(f"Команда {item.number}: номера параметров должны идти от $1 без пропусков.")
+            raise ValueError(tr('Команда {0}: номера параметров должны идти от $1 без пропусков.', item.number))
         slots.extend(ParameterSlot(item.number, position) for position in positions)
     if len(slots) > 128:
-        raise ValueError("Допускается не более 128 параметров суммарно по командам.")
+        raise ValueError(tr("Допускается не более 128 параметров суммарно по командам."))
     return tuple(slots)
 
 
 def _value_node(binding):
     if binding.type_name not in PARAMETER_TYPES or type(binding.is_null) is not bool:
-        raise ValueError("Выберите один из поддерживаемых встроенных типов и явный признак NULL.")
+        raise ValueError(tr("Выберите один из поддерживаемых встроенных типов и явный признак NULL."))
     value = binding.value
     if not isinstance(value, str) or len(value) > 4000 or "\x00" in value:
-        raise ValueError("Значение должно содержать не более 4000 символов без NUL.")
+        raise ValueError(tr("Значение должно содержать не более 4000 символов без NUL."))
     try:
         value.encode("utf-8")
     except UnicodeError as exc:
-        raise ValueError("Значение содержит недопустимую Unicode-последовательность.") from exc
+        raise ValueError(tr("Значение содержит недопустимую Unicode-последовательность.")) from exc
     if binding.is_null:
         if value:
-            raise ValueError("Для NULL поле значения должно быть пустым.")
+            raise ValueError(tr("Для NULL поле значения должно быть пустым."))
         literal = exp.Null()
     else:
         raw = value.strip()
         kind = binding.type_name
         if kind in {"integer", "bigint"}:
             if not re.fullmatch(r"[+-]?[0-9]+", raw):
-                raise ValueError("Ожидалось целое число.")
+                raise ValueError(tr("Ожидалось целое число."))
             number = int(raw)
             bits = 32 if kind == "integer" else 64
             if not -(2 ** (bits - 1)) <= number < 2 ** (bits - 1):
-                raise ValueError("Целое число вне диапазона выбранного типа.")
+                raise ValueError(tr("Целое число вне диапазона выбранного типа."))
             literal = exp.Literal.number(str(number))
         elif kind in {"numeric", "double precision"}:
             if not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", raw):
-                raise ValueError("Ожидалось конечное число с точкой, без разделителей разрядов.")
+                raise ValueError(tr("Ожидалось конечное число с точкой, без разделителей разрядов."))
             try:
                 number = Decimal(raw)
             except InvalidOperation as exc:
-                raise ValueError("Некорректное число.") from exc
+                raise ValueError(tr("Некорректное число.")) from exc
             if not number.is_finite() or len(number.as_tuple().digits) > 1000 or abs(number.as_tuple().exponent) > 1000:
-                raise ValueError("Лимит числового значения: 1000 значащих цифр и модуль экспоненты 1000.")
+                raise ValueError(tr("Лимит числового значения: 1000 значащих цифр и модуль экспоненты 1000."))
             if kind == "double precision" and (not math.isfinite(float(number)) or number != 0 and float(number) == 0):
-                raise ValueError("Число вне конечного диапазона double precision.")
+                raise ValueError(tr("Число вне конечного диапазона double precision."))
             literal = exp.Literal.number(str(number))
         elif kind == "boolean":
             if raw not in {"true", "false"}:
-                raise ValueError("Для boolean укажите true или false.")
+                raise ValueError(tr("Для boolean укажите true или false."))
             literal = exp.Boolean(this=raw == "true")
         elif kind == "text":
             literal = exp.Literal.string(value)
         elif kind == "date":
             if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
-                raise ValueError("Дата должна иметь вид YYYY-MM-DD.")
+                raise ValueError(tr("Дата должна иметь вид YYYY-MM-DD."))
             literal = exp.Literal.string(date.fromisoformat(raw).isoformat())
         elif kind in {"timestamp", "timestamptz"}:
             pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?"
             if kind == "timestamptz":
                 pattern += r"(?:Z|[+-][0-9]{2}:[0-9]{2})"
             if not re.fullmatch(pattern, raw):
-                raise ValueError("Ожидалась ISO дата/время с секундами; для timestamptz обязателен UTC-сдвиг или Z, точность до 6 знаков.")
+                raise ValueError(tr("Ожидалась ISO дата/время с секундами; для timestamptz обязателен UTC-сдвиг или Z, точность до 6 знаков."))
             stamp = datetime.fromisoformat(raw)
             if stamp.utcoffset() is not None and abs(stamp.utcoffset().total_seconds()) > 14 * 3600:
-                raise ValueError("Поддерживается сдвиг часового пояса не более 14 часов.")
+                raise ValueError(tr("Поддерживается сдвиг часового пояса не более 14 часов."))
             literal = exp.Literal.string(stamp.isoformat(sep=" "))
         elif kind == "uuid":
             literal = exp.Literal.string(str(UUID(raw)))
@@ -152,14 +153,14 @@ def bind_transaction_parameters(sql_text, parameters):
     keys = [(item.statement_number, item.position) for item in parameters]
     if (any(type(item.statement_number) is not int or type(item.position) is not int for item in parameters)
             or len(set(keys)) != len(keys) or set(keys) != {(slot.statement_number, slot.position) for slot in slots}):
-        raise ValueError("Задайте ровно по одному типу/значению для каждого параметра каждой команды, без лишних и повторных строк.")
+        raise ValueError(tr("Задайте ровно по одному типу/значению для каждого параметра каждой команды, без лишних и повторных строк."))
     values = {}
     for binding in parameters:
         try:
             values[binding.statement_number, binding.position] = _value_node(binding)
         except (ValueError, InvalidOperation, OverflowError) as exc:
             # No raw value in diagnostic text: it may be sensitive.
-            raise ValueError(f"Команда {binding.statement_number}, ${binding.position}: значение не соответствует выбранному типу или лимитам.") from exc
+            raise ValueError(tr('Команда {0}, ${1}: значение не соответствует выбранному типу или лимитам.', binding.statement_number, binding.position)) from exc
     inspection = inspect_transaction(sql_text)
     statements = []
     for item in inspection.statements:
@@ -174,7 +175,7 @@ def bind_transaction_parameters(sql_text, parameters):
     rebound = inspect_transaction(bound)
     signature = lambda report: tuple((item.kind, item.changes_data, item.supported_structure, item.relation_names) for item in report.statements)
     if signature(inspection) != signature(rebound) or inspection.options != rebound.options or discover_transaction_parameters(bound):
-        raise ValueError("Параметры не могут менять структуру команд или имена таблиц; SQL не запускался.")
+        raise ValueError(tr("Параметры не могут менять структуру команд или имена таблиц; SQL не запускался."))
     return BoundTransaction(sql_text, bound, tuple(sorted(parameters, key=lambda item: (item.statement_number, item.position))), rebound)
 
 

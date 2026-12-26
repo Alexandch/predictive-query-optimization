@@ -4,6 +4,7 @@ import math
 
 from sqlglot import exp, parse_one
 
+from .i18n import tr
 from .analysis_control import AnalysisControl
 from .index_actions import IndexActionKind
 from .transaction_indexes import _writes
@@ -71,7 +72,7 @@ def write_assumptions(inspection, assumptions=None):
             or len({item.number for item in values}) != len(values) or {item.number for item in values} != numbers
             or any(type(item.repetitions) is not int or not 1 <= item.repetitions <= 10000
                 or (item.rows_per_call is not None and (type(item.rows_per_call) is not int or not 0 <= item.rows_per_call <= 1_000_000_000)) for item in values)):
-        raise ValueError("Для каждой команды записи задайте повторы 1–10000 и строки 0–1000000000 либо оставьте строки неизвестными; без лишних/повторных номеров.")
+        raise ValueError(tr("Для каждой команды записи задайте повторы 1–10000 и строки 0–1000000000 либо оставьте строки неизвестными; без лишних/повторных номеров."))
     return {item.number: item for item in values}
 
 
@@ -87,15 +88,15 @@ def assess_write_pressure(sql_text, plans, index_report, actions, *, assumptions
     control.check()
     inspection = inspect_transaction(sql_text)
     if inspection != plans.inspection or plans.database_name != index_report.database_name:
-        raise ValueError("Планы/кандидаты не соответствуют текущему SQL и базе; получите их заново.")
+        raise ValueError(tr("Планы/кандидаты не соответствуют текущему SQL и базе; получите их заново."))
     actions = tuple(actions)
     candidates = {item.action: item for item in index_report.candidates}
     if (not 1 <= len(actions) <= 3 or len(set(actions)) != len(actions)
             or any(action.kind is not IndexActionKind.CREATE or action not in candidates
                 or candidates[action].status == "covered" for action in actions)):
-        raise ValueError("Нужны 1–3 разных непокрытых кандидата текущего анализа; существующий индекс повторно не считается новым.")
+        raise ValueError(tr("Нужны 1–3 разных непокрытых кандидата текущего анализа; существующий индекс повторно не считается новым."))
     if budget is not None and (type(budget) is not int or not 0 <= budget <= 1_000_000_000_000_000):
-        raise ValueError("Сценарный лимит должен быть целым 0–1000000000000000 либо не задан.")
+        raise ValueError(tr("Сценарный лимит должен быть целым 0–1000000000000000 либо не задан."))
     assumptions = write_assumptions(inspection, assumptions)
     metadata = {(item.schema, item.table): item for item in index_report.relations}
     metadata.update({(item.relation.schema, item.relation.table): item.relation for item in index_report.candidates})
@@ -112,7 +113,7 @@ def assess_write_pressure(sql_text, plans, index_report, actions, *, assumptions
         control.check()
         if not statement.changes_data:
             continue
-        control.report(f"Локальная оценка записи: команда {statement.number}; SQL не выполняется…")
+        control.report(tr('Локальная оценка записи: команда {0}; SQL не выполняется…', statement.number))
         tree = trees.get(statement.number)
         ops = [item for item in writes if item[0] == statement.number]
         targets = tuple(sorted({item[2] for item in ops}))
@@ -126,21 +127,21 @@ def assess_write_pressure(sql_text, plans, index_report, actions, *, assumptions
         plan = plans_by_number.get(statement.number)
         if plan is None or plan.status != "planned":
             complete = False
-            limits.append("Нет допустимого оценочного плана команды записи; её серверная семантика не подтверждена.")
+            limits.append(tr("Нет допустимого оценочного плана команды записи; её серверная семантика не подтверждена."))
         if not simple:
             complete = False
-            limits.append("Сложная запись/изменяющий CTE/MERGE/ON CONFLICT: ветви и затронутые строки не моделируются.")
+            limits.append(tr("Сложная запись/изменяющий CTE/MERGE/ON CONFLICT: ветви и затронутые строки не моделируются."))
         if tree is not None and tree.find(exp.Anonymous) is not None:
             complete = False
-            limits.append("Есть функция с неизвестными побочными эффектами; дополнительные записи не исключены.")
+            limits.append(tr("Есть функция с неизвестными побочными эффектами; дополнительные записи не исключены."))
         relation = metadata.get(targets[0]) if len(targets) == 1 else None
         if relation is None or not relation.write_metadata_known:
             complete = False
-            limits.append("Метаданные записи отсутствуют/неполны: триггеры, правила, секции и каскады не исключены.")
+            limits.append(tr("Метаданные записи отсутствуют/неполны: триггеры, правила, секции и каскады не исключены."))
         elif (relation.relation_kind != "r" or relation.has_descendants or relation.has_user_triggers or relation.has_rules
                 or kind == "update" and relation.fk_update_writes or kind == "delete" and relation.fk_delete_writes):
             complete = False
-            limits.append("Есть секции/наследование, пользовательские триггеры, правила или возможная каскадная запись; побочные операции вне модели.")
+            limits.append(tr("Есть секции/наследование, пользовательские триггеры, правила или возможная каскадная запись; побочные операции вне модели."))
         exposure = None
         if simple:
             if count == 0:
@@ -152,7 +153,7 @@ def assess_write_pressure(sql_text, plans, index_report, actions, *, assumptions
         columns = ops[0][3] if simple and kind == "update" else None
         if columns is not None and relation is not None and not columns <= set(relation.columns):
             complete = False
-            limits.append("SET содержит неразрешённые по метаданным столбцы; модель неполная.")
+            limits.append(tr("SET содержит неразрешённые по метаданным столбцы; модель неполная."))
         keys = tuple(sorted({name for action in relevant for name in action.key_columns if columns is not None and name in columns}))
         includes = tuple(sorted({name for action in relevant for name in action.include_columns if columns is not None and name in columns}))
         hot, incremental, historical = "not_update", (), None
@@ -163,14 +164,14 @@ def assess_write_pressure(sql_text, plans, index_report, actions, *, assumptions
                 and all(index.compatible and all(name is not None for name in (*index.keys, *index.includes)) for index in relation.indexes))
             if not dependencies_known:
                 hot, incremental = "unknown", None
-                limits.append("Зависимости HOT не установлены полностью (включая выражения/предикаты/генерируемые столбцы); вывод о сохранении HOT невозможен.")
+                limits.append(tr("Зависимости HOT не установлены полностью (включая выражения/предикаты/генерируемые столбцы); вывод о сохранении HOT невозможен."))
             else:
                 existing = {name for index in relation.indexes for name in (*index.keys, *index.includes)}
                 incremental = tuple(sorted((set(keys) | set(includes)) - existing))
                 hot = "new_columns_in_set" if incremental else "existing_columns_in_set" if columns & existing else "no_direct_overlap"
             if relation is not None and relation.updates > 0 and 0 <= relation.hot_updates <= relation.updates:
                 historical = 100 * relation.hot_updates / relation.updates
-            limits.append("SET — не доказательство изменения значения. Даже без пересечения HOT требует места на странице; при не-HOT новые записи могут понадобиться всем обычным индексам.")
+            limits.append(tr("SET — не доказательство изменения значения. Даже без пересечения HOT требует места на странице; при не-HOT новые записи могут понадобиться всем обычным индексам."))
         rows.append(WritePressureRow(statement.number, kind, targets, assumption.repetitions, assumption.rows_per_call,
             count, exposure, _plan_input_rows(plans_by_number.get(statement.number), kind) if simple else None,
             keys, includes, incremental, hot, historical, tuple(limits)))
@@ -180,16 +181,16 @@ def assess_write_pressure(sql_text, plans, index_report, actions, *, assumptions
         read_numbers = {item.number for item in inspection.statements if item.kind=='select' and not item.changes_data}
         if (read_trial.actions != actions or read_trial.status != "measured" or not read_trial.rollback_verified
                 or {reading.number for reading in read_trial.readings} != read_numbers):
-            raise ValueError("Замер чтений относится к другому набору индексов/SELECT или не завершён с подтверждённым откатом.")
+            raise ValueError(tr("Замер чтений относится к другому набору индексов/SELECT или не завершён с подтверждённым откатом."))
     if index_report.truncated:
-        notes.append("Каталог кандидатов усечён; оценка неполная.")
+        notes.append(tr("Каталог кандидатов усечён; оценка неполная."))
     if inspection.unsupported_commands:
-        notes.append("Есть неподдержанный контекст/команды; влияние всей транзакции не установлено.")
-    notes.extend(("Единица — строка × новый индекс по явному допущению, не операция B-tree, WAL, байты или миллисекунды.",
-        "INSERT, возможное обслуживание при UPDATE и будущая очистка DELETE имеют разную стоимость; общий счётчик — только структурная экспозиция.",
-        "Плановый поток и накопленная доля HOT справочные; они не подставляются вместо заданных строк или вероятности будущего HOT.",
-        "Чистый выигрыш транзакции не вычислен. Лимит пользовательский, не порог безопасности PostgreSQL. DML не выполнялся."))
+        notes.append(tr("Есть неподдержанный контекст/команды; влияние всей транзакции не установлено."))
+    notes.extend((tr("Единица — строка × новый индекс по явному допущению, не операция B-tree, WAL, байты или миллисекунды."),
+        tr("INSERT, возможное обслуживание при UPDATE и будущая очистка DELETE имеют разную стоимость; общий счётчик — только структурная экспозиция."),
+        tr("Плановый поток и накопленная доля HOT справочные; они не подставляются вместо заданных строк или вероятности будущего HOT."),
+        tr("Чистый выигрыш транзакции не вычислен. Лимит пользовательский, не порог безопасности PostgreSQL. DML не выполнялся.")))
     if not rows:
-        notes.append("В тексте нет явных команд записи; внешняя нагрузка этим не исключается.")
+        notes.append(tr("В тексте нет явных команд записи; внешняя нагрузка этим не исключается."))
     control.check()
     return TransactionWritePressure(actions, tuple(rows), known, tuple(unknown), complete, budget, state, read_trial, tuple(notes))

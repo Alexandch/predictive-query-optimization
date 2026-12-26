@@ -11,6 +11,7 @@ from typing import Any
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from .i18n import tr
 from .config import DatabaseSettings
 from .explain import _assert_read_only_query
 from .sql_rewrite import _measure_pair, _measure_query, _queries_are_equivalent
@@ -81,8 +82,7 @@ def validate_and_save_structural_recommendation(
         raise ValueError("Save the analysis before automatic validation")
     result = save_structural_validation(result, history_settings or settings)
     note = (
-        f"Автопроверка #{result.validation_id}: {result.validation_method}; "
-        f"эквивалентность={result.equivalent}; rollback={result.rolled_back}"
+        tr('Автопроверка #{0}: {1}; эквивалентность={2}; rollback={3}', result.validation_id, result.validation_method, result.equivalent, result.rolled_back)
     )
     record_recommendation_measurement(
         recommendation.recommendation_id,

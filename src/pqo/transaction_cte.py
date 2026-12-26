@@ -9,6 +9,7 @@ import re
 
 from sqlglot import exp, parse_one
 
+from .i18n import tr
 from .transaction_defaults import identifier_key
 
 
@@ -40,17 +41,17 @@ def cte_scope(tree):
     clauses = list(tree.find_all(exp.With))
     if not clause:
         if clauses:
-            raise ValueError('CTE: WITH допускается только перед основной командой, без вложенных WITH.')
+            raise ValueError(tr('CTE: WITH допускается только перед основной командой, без вложенных WITH.'))
         return CTEScope((), {})
     if len(clauses) != 1 or type(clause) is not exp.With:
-        raise ValueError('CTE: вложенные WITH не поддерживаются.')
+        raise ValueError(tr('CTE: вложенные WITH не поддерживаются.'))
     if any(value and key != 'expressions' for key, value in clause.args.items()):
-        raise ValueError('CTE: RECURSIVE, SEARCH и CYCLE пока не поддерживаются.')
+        raise ValueError(tr('CTE: RECURSIVE, SEARCH и CYCLE пока не поддерживаются.'))
     definitions = tuple(clause.expressions)
     if not 1 <= len(definitions) <= 8:
-        raise ValueError('CTE: допускается от 1 до 8 определений на команду.')
+        raise ValueError(tr('CTE: допускается от 1 до 8 определений на команду.'))
     if len(list(tree.find_all(exp.Table))) > 64:
-        raise ValueError('CTE: не более 64 ссылок на источники во всей команде.')
+        raise ValueError(tr('CTE: не более 64 ссылок на источники во всей команде.'))
     names, references = set(), {}
     target = tree.this if type(tree) in (exp.Insert, exp.Update, exp.Delete) else None
     target = target.this if type(target) is exp.Schema else target
@@ -59,10 +60,10 @@ def cte_scope(tree):
         if table.db or table.catalog:
             return
         if table is target:
-            raise ValueError('CTE нельзя использовать как цель записи; укажите физическую схема.таблица.')
+            raise ValueError(tr('CTE нельзя использовать как цель записи; укажите физическую схема.таблица.'))
         name = identifier_key(table.this) if type(table.this) is exp.Identifier else None
         if name not in visible:
-            raise ValueError('CTE: ссылка должна вести на предыдущее определение либо явную схема.таблица; самоссылки/ссылки вперёд исключены.')
+            raise ValueError(tr('CTE: ссылка должна вести на предыдущее определение либо явную схема.таблица; самоссылки/ссылки вперёд исключены.'))
         references[id(table)] = name
 
     for definition in definitions:
@@ -71,12 +72,12 @@ def cte_scope(tree):
                 or type(alias) is not exp.TableAlias or type(alias.this) is not exp.Identifier
                 or any(v and k not in {'this', 'alias', 'materialized'} for k, v in definition.args.items())
                 or definition.args.get('materialized') not in (None, True, False)):
-            raise ValueError('CTE: разрешены только SELECT, без команд записи, UNION и дополнительных параметров.')
+            raise ValueError(tr('CTE: разрешены только SELECT, без команд записи, UNION и дополнительных параметров.'))
         if any(v and k not in {'this', 'columns'} for k, v in alias.args.items()):
-            raise ValueError('CTE: дополнительные параметры имени не поддерживаются.')
+            raise ValueError(tr('CTE: дополнительные параметры имени не поддерживаются.'))
         name = identifier_key(alias.this)
         if name in names:
-            raise ValueError('CTE: имена определений должны различаться.')
+            raise ValueError(tr('CTE: имена определений должны различаться.'))
         for table in definition.this.find_all(exp.Table):
             bind(table, names)
         names.add(name)
@@ -86,7 +87,7 @@ def cte_scope(tree):
         if table is not target:
             alias = table.args.get('alias')
             if alias is not None and alias.args.get('columns'):
-                raise ValueError('CTE: переименование столбцов источника через AS alias(...) не поддерживается; задайте имена в определении CTE.')
+                raise ValueError(tr('CTE: переименование столбцов источника через AS alias(...) не поддерживается; задайте имена в определении CTE.'))
     return CTEScope(definitions, references)
 
 
@@ -109,7 +110,7 @@ def cte_catalog(tree, physical_columns, unique_keys=None):
     """
     scope = cte_scope(tree)
     if physical_columns is None:
-        raise ValueError('CTE: для разрешения столбцов нужны каталоги физических источников.')
+        raise ValueError(tr('CTE: для разрешения столбцов нужны каталоги физических источников.'))
     unique_keys = unique_keys or {}
     catalog = {relation: CTESource(tuple(columns), tuple(unique_keys.get(relation, ())),
         {column: (*relation, column) for column in columns}, relation, True)
@@ -121,14 +122,14 @@ def cte_catalog(tree, physical_columns, unique_keys=None):
         select = definition.this
         sources = _sources(select)
         if any(type(table) is not exp.Table for table in sources):
-            raise ValueError('CTE: источники SELECT — прямые таблицы/предыдущие CTE, без FROM-подвыборок и LATERAL.')
+            raise ValueError(tr('CTE: источники SELECT — прямые таблицы/предыдущие CTE, без FROM-подвыборок и LATERAL.'))
         bindings = {}
         for table in sources:
             alias = table.args.get('alias')
             name = identifier_key(alias.this if alias is not None else table.this)
             relation = relation_key(table)
             if name in bindings or relation not in catalog:
-                raise ValueError('CTE: неизвестный источник или повторный псевдоним.')
+                raise ValueError(tr('CTE: неизвестный источник или повторный псевдоним.'))
             bindings[name] = (table, catalog[relation])
 
         def resolve(column):
@@ -137,12 +138,12 @@ def cte_catalog(tree, physical_columns, unique_keys=None):
                 item = bindings.get(identifier_key(column.args['table']))
                 if (item is None or column.catalog or column.db and
                         (item[0].args.get('alias') is not None or column.db != item[0].db)):
-                    raise ValueError('CTE: неизвестный или скрытый псевдонимом источник столбца.')
+                    raise ValueError(tr('CTE: неизвестный или скрытый псевдонимом источник столбца.'))
                 matches = [item]
             else:
                 matches = [item for item in bindings.values() if name in item[1].columns]
             if len(matches) != 1 or name not in matches[0][1].columns:
-                raise ValueError('CTE: неизвестный/неоднозначный выходной столбец; укажите источник.')
+                raise ValueError(tr('CTE: неизвестный/неоднозначный выходной столбец; укажите источник.'))
             return matches[0][1], name
 
         outputs, direct = [], []
@@ -150,16 +151,16 @@ def cte_catalog(tree, physical_columns, unique_keys=None):
             expression = projection.this if type(projection) is exp.Alias else projection
             if type(expression) is exp.Star or type(expression) is exp.Column and type(expression.this) is exp.Star:
                 if type(projection) is exp.Alias:
-                    raise ValueError('CTE: звёздочке нельзя присвоить одно имя столбца.')
+                    raise ValueError(tr('CTE: звёздочке нельзя присвоить одно имя столбца.'))
                 items = list(bindings.values())
                 if type(expression) is exp.Column:
                     item = bindings.get(identifier_key(expression.args['table'])) if expression.table else None
                     if (item is None or expression.catalog or expression.db and
                             (item[0].args.get('alias') is not None or expression.db != item[0].db)):
-                        raise ValueError('CTE: звёздочка относится к неизвестному источнику.')
+                        raise ValueError(tr('CTE: звёздочка относится к неизвестному источнику.'))
                     items = [item]
                 if not items:
-                    raise ValueError('CTE: для звёздочки нужны известные источники.')
+                    raise ValueError(tr('CTE: для звёздочки нужны известные источники.'))
                 for _, info in items:
                     for column in info.columns:
                         outputs.append(column)
@@ -172,10 +173,10 @@ def cte_catalog(tree, physical_columns, unique_keys=None):
         declared = definition.args['alias'].args.get('columns') or []
         if declared:
             if len(declared) != len(outputs) or any(type(x) is not exp.Identifier for x in declared):
-                raise ValueError('CTE: список имён столбцов должен соответствовать всей выходной проекции.')
+                raise ValueError(tr('CTE: список имён столбцов должен соответствовать всей выходной проекции.'))
             outputs = [identifier_key(x) for x in declared]
         if not outputs or any(name is None or not _NAME.fullmatch(name) for name in outputs) or len(set(outputs)) != len(outputs):
-            raise ValueError('CTE: выходные имена должны быть простыми и различными; вычислениям задайте AS имя.')
+            raise ValueError(tr('CTE: выходные имена должны быть простыми и различными; вычислениям задайте AS имя.'))
         lineage = {name: item[0].lineage[item[1]] if item else None for name, item in zip(outputs, direct)}
         has_aggregate = any(node.find_ancestor(exp.Select) is select for node in select.find_all(exp.AggFunc))
         single = len(bindings) == 1 and not select.args.get('joins') and not select.args.get('group') and not has_aggregate
