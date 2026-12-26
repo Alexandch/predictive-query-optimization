@@ -37,7 +37,7 @@ jobs:
         run: |
           brew tap alexandch/pqo "https://github.com/$GITHUB_REPOSITORY.git"
           brew install --cask alexandch/pqo/predictive-query-optimization
-          /Applications/PredictiveQueryOptimization.app/Contents/MacOS/PredictiveQueryOptimization --smoke-test
+          /Applications/PredictiveQueryOptimization.app/Contents/MacOS/PredictiveQueryOptimization --language en --smoke-test
       - name: Verify the archive and launch on Linux
         if: runner.os == 'Linux'
         run: |
@@ -47,7 +47,7 @@ jobs:
           curl --retry 3 -fsSL "$BASE/$file" -o "$file"
           grep -F "  $file" SHA256SUMS.txt | sha256sum --check
           tar -xzf "$file"
-          ./PredictiveQueryOptimization/PredictiveQueryOptimization --smoke-test
+          ./PredictiveQueryOptimization/PredictiveQueryOptimization --language en --smoke-test
       - name: Verify and install the public Windows setup
         if: runner.os == 'Windows'
         shell: pwsh
@@ -60,5 +60,5 @@ jobs:
           $setup = Start-Process -FilePath ".\$file" -ArgumentList $params -Wait -PassThru -WindowStyle Hidden
           if ($setup.ExitCode -ne 0) { throw 'Installation failed' }
           $app = Join-Path $env:LOCALAPPDATA 'Programs\PredictiveQueryOptimization\PredictiveQueryOptimization.exe'
-          $test = Start-Process -FilePath $app -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
+          $test = Start-Process -FilePath $app -ArgumentList '--language en --smoke-test' -Wait -PassThru -WindowStyle Hidden
           if ($test.ExitCode -ne 0) { throw 'Launch failed' }
