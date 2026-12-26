@@ -143,7 +143,13 @@
     <a data-os="linux" href="https://github.com/Alexandch/predictive-query-optimization/releases"><strong>Linux</strong><span>x86_64 · TAR.GZ · Ubuntu 24.04</span><svg><use href="#down"/></svg></a>
   </div>
   <p id="pending" data-en="Installers are being prepared. You can already run PQO from source.">Установщики готовятся. Пока можно запустить PQO из исходного кода.</p>
-  <details class="linux-help">
+  <details class="install-help">
+    <summary data-en="Install with Homebrew · macOS Apple Silicon">Установка через Homebrew · macOS Apple Silicon</summary>
+    <p data-en="These commands add the project's own tap and install the same app as the ZIP above.">Команды подключают репозиторий проекта к Homebrew и устанавливают приложение из того же ZIP-архива.</p>
+    <pre><code>brew tap alexandch/pqo https://github.com/Alexandch/predictive-query-optimization.git
+brew install --cask alexandch/pqo/predictive-query-optimization</code></pre>
+  </details>
+  <details class="install-help">
     <summary data-en="Linux prerequisites · Ubuntu 24.04">Библиотеки для Linux · Ubuntu 24.04</summary>
     <p data-en="Qt needs graphics libraries. If libEGL.so.1 or XCB libraries are missing, install them before starting PQO.">Для Qt нужны графические библиотеки. Если в системе нет libEGL.so.1 или компонентов XCB, перед запуском PQO установите их.</p>
     <pre><code>sudo apt update
