@@ -49,7 +49,7 @@
       <a class="primary" href="#download"><svg><use href="#down"/></svg><span data-en="Download PQO">Скачать PQO</span></a>
       <a class="secondary" href="#demo"><svg><use href="#play"/></svg><span data-en="Explore the demo">Открыть демо</span></a>
     </div>
-    <small data-en="Windows, Linux and macOS  ·  Open source  ·  GPLv3">Windows, Linux и macOS &nbsp; · &nbsp; Открытый код &nbsp; · &nbsp; GPLv3</small>
+    <small data-en="Windows, Linux and macOS  ·  English and Russian  ·  GPLv3">Windows, Linux и macOS &nbsp; · &nbsp; Русский и английский &nbsp; · &nbsp; GPLv3</small>
   </div>
   <div class="visual">
     <div class="terminal">
@@ -127,22 +127,23 @@
       <article><h3 data-en="Eight clients updating one row">Восемь клиентов меняют одну строку</h3><p data-en="A separate load test committed 80 of 80 transactions under READ COMMITTED and 12 under SERIALIZABLE. The remaining 68 had serialization failures (40001). Choose isolation based on consistency requirements.">В отдельной пробе при READ COMMITTED завершились 80 из 80 транзакций, при SERIALIZABLE — 12 из 80. Ещё 68 получили ошибку сериализации 40001. Выбор изоляции зависит от требований к согласованности.</p></article>
     </div>
     <div class="shots">
-      <a href="overview.png"><img alt="PQO" loading="lazy" src="overview.png" width="1440" height="860"><span data-en="Desktop summary">Итоги в приложении</span><svg><use href="#external"/></svg></a>
-      <a href="comparison.png"><img alt="PQO" loading="lazy" src="comparison.png" width="1440" height="860"><span data-en="Transaction comparison">Сравнение вариантов</span><svg><use href="#external"/></svg></a>
-      <a href="series.png"><img alt="PQO" loading="lazy" src="series.png" width="1440" height="860"><span data-en="Individual series">Серии замеров</span><svg><use href="#external"/></svg></a>
+      <a href="overview.png" data-en-src="overview-en.png"><img alt="" loading="lazy" src="overview.png" width="1440" height="860"><span data-en="Desktop summary">Итоги в приложении</span><svg><use href="#external"/></svg></a>
+      <a href="comparison.png" data-en-src="comparison-en.png"><img alt="" loading="lazy" src="comparison.png" width="1440" height="860"><span data-en="Transaction comparison">Сравнение вариантов</span><svg><use href="#external"/></svg></a>
+      <a href="series.png" data-en-src="series-en.png"><img alt="" loading="lazy" src="series.png" width="1440" height="860"><span data-en="Individual series">Серии замеров</span><svg><use href="#external"/></svg></a>
     </div>
   </div>
 </section>
 <section class="wrap downloads" id="download">
   <div class="eyebrow"><i></i><span data-en="Desktop app">Настольное приложение</span></div>
   <h2 data-en="Download PQO">Скачать PQO</h2>
-  <p class="lead" data-en="The desktop interface is in Russian. You need a PostgreSQL server for your own tests. The Windows and macOS builds have no trusted publisher signature. The macOS app is not notarized. Your OS may block launch.">Интерфейс приложения на русском языке. Для собственных проверок нужен PostgreSQL. У сборок Windows и macOS нет доверенной подписи издателя. Приложение для macOS не прошло нотарификацию Apple. Система может заблокировать запуск.</p>
+  <p class="lead" data-en="Select English in the Язык / Language menu on the home screen. PQO remembers your choice. Connect to PostgreSQL to test your own queries.">Выберите русский или английский язык на стартовом экране. Приложение запомнит выбор. Для проверки своих запросов подключите PostgreSQL.</p>
   <div id="systems" hidden>
     <a data-os="win" href="https://github.com/Alexandch/predictive-query-optimization/releases"><strong>Windows</strong><span>10 / 11 · x64 · EXE</span><svg><use href="#down"/></svg></a>
     <a data-os="mac" href="https://github.com/Alexandch/predictive-query-optimization/releases"><strong>macOS</strong><span>Apple Silicon · ARM64 · ZIP</span><svg><use href="#down"/></svg></a>
     <a data-os="linux" href="https://github.com/Alexandch/predictive-query-optimization/releases"><strong>Linux</strong><span>x86_64 · TAR.GZ · Ubuntu 24.04</span><svg><use href="#down"/></svg></a>
   </div>
   <p id="pending" data-en="Installers are being prepared. You can already run PQO from source.">Установщики готовятся. Пока можно запустить PQO из исходного кода.</p>
+  <p class="signing" data-en="Windows and macOS builds have no trusted publisher signature. The macOS app is not notarized. Your OS may block launch.">У сборок Windows и macOS нет доверенной подписи издателя. Приложение для macOS не прошло нотарификацию Apple. Система может заблокировать запуск.</p>
   <details class="install-help">
     <summary data-en="Install with Homebrew · macOS Apple Silicon">Установка через Homebrew · macOS Apple Silicon</summary>
     <p data-en="These commands add the project's own tap and install the same app as the ZIP above.">Команды подключают репозиторий проекта к Homebrew и устанавливают приложение из того же ZIP-архива.</p>
@@ -155,7 +156,8 @@ brew install --cask alexandch/pqo/predictive-query-optimization</code></pre>
     <pre><code>sudo apt update
 sudo apt install libegl1 libgl1 libglib2.0-0t64 libfontconfig1 fonts-dejavu-core libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0</code></pre>
   </details>
-  <div class="links"><a id="notes" href="https://github.com/Alexandch/predictive-query-optimization/releases"><span data-en="All releases">Все версии</span><svg><use href="#external"/></svg></a>
+  <div class="links"><a id="notes" hidden href="https://github.com/Alexandch/predictive-query-optimization/releases"><span data-en="Release notes">Что нового</span><svg><use href="#external"/></svg></a>
+    <a href="https://github.com/Alexandch/predictive-query-optimization/releases"><span data-en="All releases">Все версии</span><svg><use href="#external"/></svg></a>
     <a href="https://github.com/Alexandch/predictive-query-optimization#запуск-из-исходников"><span data-en="Run from source">Запуск из исходников</span><svg><use href="#external"/></svg></a>
     <a id="checksum" hidden href="https://github.com/Alexandch/predictive-query-optimization/releases">SHA-256<svg><use href="#external"/></svg></a>
     <a href="https://github.com/Alexandch/predictive-query-optimization/blob/main/LICENSE">GPLv3<svg><use href="#external"/></svg></a>

@@ -96,6 +96,12 @@ function translate() {
     if (!node.dataset.ru) node.dataset.ru = node.textContent;
     node.textContent = tr(node.dataset.ru, node.dataset.en);
   }
+  for (const link of $$(".shots a[data-en-src]")) {
+    if (!link.dataset.ruSrc) link.dataset.ruSrc = link.getAttribute("href");
+    const src = tr(link.dataset.ruSrc, link.dataset.enSrc);
+    link.setAttribute("href", src);
+    link.querySelector("img").setAttribute("src", src);
+  }
   $("#lang").textContent = tr("EN", "RU");
   $("#lang").ariaLabel = tr("Switch to English", "Переключить на русский");
   $("#variants").ariaLabel = tr("Варианты транзакции","Transaction variants");

@@ -10,15 +10,16 @@ import sys
 RELEASES = "https://github.com/Alexandch/predictive-query-optimization/releases"
 FILES = (
     "app.js", "benchmark.js", "index.html", "style.css", "mark.svg", "measurements.csv",
-    "retail.sql", "overview.png", "comparison.png", "series.png", "fonts/Manrope.ttf", "fonts/OFL.txt",
+    "retail.sql", "overview.png", "comparison.png", "series.png",
+    "overview-en.png", "comparison-en.png", "series-en.png", "fonts/Manrope.ttf", "fonts/OFL.txt",
 )
 
 
 def with_downloads(html, releases):
-    for release in releases:
+    stable = [r for r in releases if not r["draft"] and not r["prerelease"]
+              and re.fullmatch(r"v\d+\.\d+\.\d+", r["tag_name"])]
+    for release in sorted(stable, key=lambda r: tuple(map(int, r["tag_name"][1:].split("."))), reverse=True):
         tag = release["tag_name"]
-        if release["draft"] or release["prerelease"] or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-            continue
         version = tag[1:]
         names = {
             'data-os="win"': f"PredictiveQueryOptimization-Setup-{version}.exe",
@@ -36,6 +37,7 @@ def with_downloads(html, releases):
             html = html.replace(source, f'{anchor.removesuffix(" hidden")} href="{RELEASES}/download/{tag}/{name}"')
         return (html.replace('id="systems" hidden', 'id="systems"')
                 .replace('id="pending"', 'id="pending" hidden')
+                .replace(f'id="notes" hidden href="{RELEASES}"', f'id="notes" href="{RELEASES}/tag/{tag}"')
                 .replace('>Скачать PQO</h2>', f'>Скачать PQO {version}</h2>')
                 .replace('data-en="Download PQO">Скачать PQO ', f'data-en="Download PQO {version}">Скачать PQO '))
     return html

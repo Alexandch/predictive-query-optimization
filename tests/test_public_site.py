@@ -49,15 +49,32 @@ class PublicSiteTest(unittest.TestCase):
 
     def test_downloads_only_for_complete_stable_releases(self):
         page = (WEB / "index.html").read_text(encoding="utf-8")
-        assets = ["PredictiveQueryOptimization-Setup-1.0.0.exe",
-                  "PredictiveQueryOptimization-1.0.0-Linux-x86_64.tar.gz",
-                  "PredictiveQueryOptimization-1.0.0-macOS-arm64.zip", "SHA256SUMS.txt"]
-        record = dict(tag_name="v1.0.0", draft=False, prerelease=False,
-                      assets=[dict(name=name, size=1, state="uploaded") for name in assets])
+        def release(version):
+            names = [f"PredictiveQueryOptimization-Setup-{version}.exe",
+                     f"PredictiveQueryOptimization-{version}-Linux-x86_64.tar.gz",
+                     f"PredictiveQueryOptimization-{version}-macOS-arm64.zip", "SHA256SUMS.txt"]
+            return dict(tag_name=f"v{version}", draft=False, prerelease=False,
+                        assets=[dict(name=name, size=1, state="uploaded") for name in names])
+
+        record = release("1.0.0")
         for bad in [{"draft": True}, {"prerelease": True}, {"assets": record["assets"][:-1]}]:
             self.assertEqual(with_downloads(page, [record | bad]), page)
-        ready = with_downloads(page, [record])
+        latest = release("1.1.0")
+        incomplete = release("1.2.0")
+        incomplete["assets"].pop()
+        ready = with_downloads(page, [record, incomplete, latest])
         self.assertNotIn('id="systems" hidden', ready)
         self.assertNotIn('id="checksum" hidden', ready)
-        for name in assets:
-            self.assertEqual(ready.count("/download/v1.0.0/" + name), 1)
+        self.assertIn('data-en="Download PQO 1.1.0">Скачать PQO 1.1.0</h2>', ready)
+        self.assertIn('/releases/tag/v1.1.0"', ready)
+        self.assertNotIn("/download/v1.0.0/", ready)
+        for asset in latest["assets"]:
+            self.assertEqual(ready.count("/download/v1.1.0/" + asset["name"]), 1)
+        self.assertIn("/download/v1.0.0/", with_downloads(page, [incomplete, record]))
+
+    def test_screenshots_for_both_languages_are_published(self):
+        page = (WEB / "index.html").read_text(encoding="utf-8")
+        for name in ("overview", "comparison", "series"):
+            self.assertIn(f'href="{name}.png" data-en-src="{name}-en.png"', page)
+            for suffix in (".png", "-en.png"):
+                self.assertIn(name + suffix, FILES)
