@@ -52,7 +52,7 @@ def generate(directory: Path, version: str) -> None:
 end
 ''', encoding="utf-8")
 
-    target = ROOT / "packaging" / "winget" / "manifests" / "a" / "Alexandch" / PROJECT / version
+    target = ROOT / "artifacts/publication/winget/manifests/a/Alexandch" / PROJECT / version
     target.mkdir(exist_ok=True, parents=True)
 
     def manifest(kind, suffix, body):

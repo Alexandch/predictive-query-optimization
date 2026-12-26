@@ -75,6 +75,6 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
    Страница загрузок выбирает последний стабильный выпуск с полным набором файлов.
 4. Скачайте из релиза EXE, ZIP и SHA256SUMS.txt в `build/releases`.
    Выполните `python scripts/distribution.py build/releases`. Скрипт проверяет
-   контрольные суммы, обновляет Cask и создаёт файлы в `packaging/winget/manifests`.
+   контрольные суммы, обновляет Cask и создаёт локальные файлы в `artifacts/publication/winget/manifests`.
    Для локальной проверки укажите папку с четырьмя YAML в `winget validate --manifest`.
    Загрузка в центральный каталог WinGet выполняется отдельно.

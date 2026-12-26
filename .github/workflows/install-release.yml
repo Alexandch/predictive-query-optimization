@@ -1,0 +1,62 @@
+name: Test public downloads
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Casks/*.rb']
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the public version and checksums
+        shell: bash
+        run: |
+          version=$(awk -F '"' '/^  version / {print $2}' Casks/predictive-query-optimization.rb)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
+          echo "BASE=$url" >> "$GITHUB_ENV"
+          curl --retry 3 -fsSL "$url/SHA256SUMS.txt" -o SHA256SUMS.txt
+      - name: Install using the project tap
+        if: runner.os == 'macOS'
+        run: |
+          brew tap alexandch/pqo "https://github.com/$GITHUB_REPOSITORY.git"
+          brew install --cask alexandch/pqo/predictive-query-optimization
+          /Applications/PredictiveQueryOptimization.app/Contents/MacOS/PredictiveQueryOptimization --smoke-test
+      - name: Verify the archive and launch on Linux
+        if: runner.os == 'Linux'
+        run: |
+          file=PredictiveQueryOptimization-$VERSION-Linux-x86_64.tar.gz
+          curl --retry 3 -fsSL "$BASE/$file" -o "$file"
+          grep -F "  $file" SHA256SUMS.txt | sha256sum --check
+          tar -xzf "$file"
+          ./PredictiveQueryOptimization/PredictiveQueryOptimization --smoke-test
+      - name: Verify and install the public Windows setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = "PredictiveQueryOptimization-Setup-$env:VERSION.exe"
+          curl.exe --retry 3 -fsSL "$env:BASE/$file" -o $file
+          $sha = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
+          if ((Get-Content SHA256SUMS.txt) -notcontains "$sha  $file") { throw 'Checksum mismatch' }
+          $params = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS')
+          $setup = Start-Process -FilePath ".\$file" -ArgumentList $params -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode -ne 0) { throw 'Installation failed' }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\PredictiveQueryOptimization\PredictiveQueryOptimization.exe'
+          $test = Start-Process -FilePath $app -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
+          if ($test.ExitCode -ne 0) { throw 'Launch failed' }

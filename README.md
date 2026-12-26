@@ -40,6 +40,21 @@
 или неподдерживаемой конструкции. Фактические проверки выполняют SQL и требуют
 ресурсов БД; для них используйте тестовую копию.
 
+## Установка
+
+Готовые сборки для Windows x64, Linux x86_64 и macOS Apple Silicon доступны
+на [сайте проекта](https://alexandch.github.io/predictive-query-optimization/#download).
+В комплекте релиза есть `SHA256SUMS.txt`. Сборки Windows и macOS без доверенной
+подписи издателя. Нотарификация Apple не проводилась.
+
+Для macOS Apple Silicon можно подключить репозиторий проекта как отдельный
+источник Homebrew и установить Cask.
+
+```sh
+brew tap alexandch/pqo https://github.com/Alexandch/predictive-query-optimization.git
+brew install --cask alexandch/pqo/predictive-query-optimization
+```
+
 ## Запуск из исходников
 
 Нужны Python 3.11+, доступный PostgreSQL и зависимости из
