@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['Casks/*.rb']
+    paths: ['Casks/*.rb', '.github/workflows/install-release.yml']
 
 permissions:
   contents: read
@@ -41,6 +41,8 @@ jobs:
       - name: Verify the archive and launch on Linux
         if: runner.os == 'Linux'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libglib2.0-0t64 libfontconfig1 fonts-dejavu-core libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0
           file=PredictiveQueryOptimization-$VERSION-Linux-x86_64.tar.gz
           curl --retry 3 -fsSL "$BASE/$file" -o "$file"
           grep -F "  $file" SHA256SUMS.txt | sha256sum --check
