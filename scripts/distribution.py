@@ -56,7 +56,7 @@ end
     target.mkdir(exist_ok=True, parents=True)
 
     def manifest(kind, suffix, body):
-        content = f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind.lower()}.1.28.0.schema.json
+        content = f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.28.0.schema.json
 
 PackageIdentifier: {ID}
 PackageVersion: {version}

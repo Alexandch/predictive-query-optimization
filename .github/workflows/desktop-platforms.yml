@@ -7,6 +7,10 @@ on:
         description: Publish a new version from main after all builds pass
         type: boolean
         default: false
+      existing_run:
+        description: Optional ID of an earlier main build to publish using its existing version tag
+        type: string
+        required: false
       macos_image:
         description: Apple Silicon build host
         type: choice
@@ -28,6 +32,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.existing_run
     strategy:
       fail-fast: false
       matrix:
@@ -130,18 +135,45 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
+      inputs.publish && github.ref == 'refs/heads/main' &&
+      (needs.build.result == 'success' || (inputs.existing_run && needs.build.result == 'skipped'))
     needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     concurrency: desktop-release
+    env:
+      BUILD_ID: ${{ inputs.existing_run || github.run_id }}
     steps:
+      - name: Require this repository's tested main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_ID" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID"
+          gh api "$api" > "$RUNNER_TEMP/run.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and .event == "workflow_dispatch"
+            and .path == ".github/workflows/desktop-platforms.yml" and .head_branch == "main"
+          ' "$RUNNER_TEMP/run.json"
+          gh api "$api/jobs" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name] |
+            (index("build (ubuntu-24.04)") != null and index("build (windows-2022)") != null
+            and (index("build (macos-15)") != null or index("build (macos-26)") != null))
+          '
+          echo "BUILD_SHA=$(jq -r .head_sha "$RUNNER_TEMP/run.json")" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.BUILD_SHA }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_ID }}
           pattern: pqo-*
           merge-multiple: true
           path: packages
@@ -156,6 +188,10 @@ jobs:
           files=("PredictiveQueryOptimization-Setup-$version.exe" "PredictiveQueryOptimization-$version-Linux-x86_64.tar.gz" "PredictiveQueryOptimization-$version-macOS-arm64.zip")
           for f in "${files[@]}"; do test -s "packages/$f"; done
           (cd packages && sha256sum "${files[@]}" > SHA256SUMS.txt)
-          if git ls-remote --exit-code origin "refs/tags/v$version"; then echo "Tag already exists"; exit 1; fi
-          gh release create "v$version" --target "$GITHUB_SHA" --title "Predictive Query Optimization $version" \
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
+          tagged=$(git ls-remote origin "refs/tags/v$version" | cut -f1)
+          if [[ -n "$tagged" || "$BUILD_ID" != "$GITHUB_RUN_ID" ]]; then
+            test "$tagged" = "$BUILD_SHA" || { echo "Expected lightweight tag v$version on $BUILD_SHA"; exit 1; }
+          fi
+          gh release create "v$version" --target "$BUILD_SHA" --title "Predictive Query Optimization $version" \
             --notes-file "$notes" "${files[@]/#/packages/}" packages/SHA256SUMS.txt
