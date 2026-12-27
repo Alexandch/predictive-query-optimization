@@ -1,49 +1,43 @@
-# Модели и результаты контроля
+# Models and evaluation results
 
-Назначение комплектных артефактов:
-
-| Путь | Использование |
+| Path | Purpose |
 | --- | --- |
-| `xgboost/trial/xgboost_query_time.joblib` | XGBoost plan-v1, выбор нового профиля GUI |
-| `xgboost/xgboost_query_time.joblib` | сохранённая модель sql-v2 и совместимость прежних настроек |
-| `xgboost/previous` | предыдущая версия XGBoost |
-| `dqn/dqn_index_advisor.pt` | одиночное индексное действие, кодировка generic-v2 |
-| `dqn/dqn_index_advisor.npz` | NumPy-экспорт той же DQN |
-| `sequential_dqn/sequential_dqn_index_advisor.pt` | последовательные индексные шаги, generic-v4-sequential |
-| `sequential_dqn/sequential_dqn_index_advisor.npz` | NumPy-экспорт последовательной модели |
-| `strategy/strategy_selector.joblib` | предварительный выбор NOOP / индекс / переписывание |
+| `xgboost/trial/xgboost_query_time.joblib` | XGBoost plan-v1, the default for new desktop profiles |
+| `xgboost/xgboost_query_time.joblib` | Retained sql-v2 model for existing configurations |
+| `xgboost/previous` | Previous XGBoost version |
+| `dqn/dqn_index_advisor.pt` | Single index action with generic-v2 encoding |
+| `dqn/dqn_index_advisor.npz` | NumPy export of the same DQN |
+| `sequential_dqn/sequential_dqn_index_advisor.pt` | Sequential index decisions with generic-v4-sequential encoding |
+| `sequential_dqn/sequential_dqn_index_advisor.npz` | NumPy export of the sequential model |
+| `strategy/strategy_selector.joblib` | Initial choice between NOOP, an index and a rewrite |
 
-Существующий профиль сохраняет свой выбор модели. Каталог `trial` содержит
-комплектную plan-v1, но имя каталога само по себе не является подтверждением
-качества на новой БД. Область её контроля — локальные aviation/retail;
-обобщение на произвольный сервер не гарантируется.
+Existing profiles retain their model selection. The bundled `plan-v1` model in `trial`
+was evaluated on local aviation and retail workloads. Its accuracy on other servers can vary.
 
-XGBoost получает только доступные до выполнения признаки SQL, EXPLAIN и каталога.
-Фактическое время не является входом прогноза. Калибровочный профиль хранится
-отдельно и привязан к хешу весов.
+XGBoost uses SQL, estimated plan and catalog features available before execution.
+The actual runtime is excluded from the input. Calibration profiles are stored separately
+and keyed by the hash of the model weights.
 
-## Метрики и происхождение
+## Metrics and provenance
 
-Рядом с весами находятся `metrics.json`, важности признаков и доступные manifest.
-`xgboost/trial/trial-info.json` фиксирует происхождение plan-v1 и результаты её
-допуска. Конкретные числа относятся к указанному набору и протоколу, а не ко
-всем запросам приложения.
+Look next to the weights for `metrics.json`, feature importances and available manifests.
+`xgboost/trial/trial-info.json` records the origin and acceptance checks for `plan-v1`.
+Each metric describes the dataset and protocol under which it was measured.
 
-`control` содержит контрольные JSON/CSV: production-like, multidomain,
-leave-one-database-out, negative_augmented, chbenchmark и sequential.
-В них могут сравниваться исторические модели, не текущий выбор GUI.
-`baseline`, `candidates`, `evaluation`, `final_experiment` сохраняют отдельные
-артефакты сравнений; наличие файла не активирует его в приложении.
+`control` contains JSON and CSV results for production-like, multidomain,
+leave-one-database-out, negative_augmented, chbenchmark and sequential evaluations.
+These may compare older models. Files under `baseline`, `candidates`, `evaluation` and
+`final_experiment` preserve individual comparisons. The desktop app uses only the
+selected model.
 
-## Совместимость и замена
+## Compatibility and replacement
 
-Имена и порядок признаков, преобразование цели и кодировка действий входят
-в контракт модели. Отсутствующие признаки нельзя подменять нулями. Для DQN
-экспорт NumPy должен соответствовать тем же весам, что и PT-артефакт.
-В Windows глубокий анализ использует NumPy-инференс, PyTorch остаётся для обучения.
+Keep feature names, feature order, target transformation and action encoding consistent.
+Never fill missing features with zeros. The NumPy export must match the DQN weights in
+the corresponding PT file. On Windows, deep analysis uses NumPy for inference and
+PyTorch for training.
 
-Кандидаты обучаются отдельно и оцениваются на отложенных данных до переключения.
-Сохранённые прежние веса позволяют откатить выбор. Порядок описан в
-[руководстве по обучению](../docs/training-guide.md), роли наборов — в
-[описании данных](../dataset/postgresql/README.md).
-Индексная Q-оценка и вероятность стратегии не заменяют фактическую проверку.
+Train candidates separately, evaluate them on held-out data before switching and keep
+previous weights for rollback. See the [training guide](../docs/training-guide.md) and
+[dataset descriptions](../dataset/postgresql/README.md). Always measure the effect of
+an index, regardless of its Q-value or the strategy probability.

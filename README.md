@@ -1,215 +1,176 @@
-# Predictive Query Optimization
+<p align="center">
+  <img src="web/mark.svg" width="64" height="64" alt="">
+</p>
 
-[Сайт](https://alexandch.github.io/predictive-query-optimization/) ·
-[Интерактивное демо](https://alexandch.github.io/predictive-query-optimization/#demo) ·
-[Релизы](https://github.com/Alexandch/predictive-query-optimization/releases) ·
-[Установка и первый запуск](docs/release-1.1.0.md) ·
-[Сообщить об ошибке](https://github.com/Alexandch/predictive-query-optimization/issues)
+<h1 align="center">Predictive Query Optimization</h1>
 
-Приложение для анализа и проверки оптимизаций SQL в PostgreSQL. Оценивает
-время выполнения по структуре запроса и плану, предлагает индексные кандидаты
-и варианты SQL, отдельно проверяет корректность и измеренный эффект.
+<p align="center">
+  Compare PostgreSQL indexes and SQL rewrites on disposable copies of your data.<br>
+  See what changed, how much time it saved, and whether the results still match.
+</p>
 
-## Возможности
+<p align="center">
+  <a href="#download"><strong>Download</strong></a> ·
+  <a href="https://alexandch.github.io/predictive-query-optimization/?lang=en#demo"><strong>Try the interactive demo</strong></a> ·
+  <a href="docs/desktop-application.md">User guide</a> ·
+  <a href="https://github.com/Alexandch/predictive-query-optimization/releases/latest">Latest release</a> ·
+  <a href="https://github.com/Alexandch/predictive-query-optimization/issues">Report an issue</a>
+</p>
 
-- быстрый прогноз XGBoost через `EXPLAIN` без выполнения анализируемого SELECT;
-- проверка индексов с фактическими замерами и откатом пробных изменений;
-- автоматические правила переписывания и сравнение с ручным вариантом SQL;
-- анализ транзакций, общие индексы и проверка поддерживаемых сценариев на копиях;
-- UPDATE FROM и DELETE USING с проверкой однозначности источников, RETURNING
-  и итоговых данных всей транзакции;
-- нерекурсивные SELECT CTE, цепочки и повторные ссылки, проверка NOT MATERIALIZED
-  в полном контексте транзакции;
-- фильтры EXISTS/NOT EXISTS и IN/NOT IN с корреляцией; проверка переписываний
-  положительного IN и фильтрующего INNER JOIN в EXISTS внутри транзакции;
-- диагностика двух параллельных сессий на общей одноразовой копии: расписание,
-  ожидания блокировок, взаимоблокировки и конфликты сериализации;
-- нагрузочные прогоны с 2–12 клиентами и сравнением уровней изоляции;
-- проверка политик RLS под явной ролью и ограниченных SQL-процедур `CALL`;
-- отдельный профиль ресурсов исходной и изменённой транзакции: буферы, temp I/O,
-  WAL планов, память операторов и CPU/RSS доступного локального процесса PostgreSQL;
-- единое сравнение исходной транзакции, индексов, переписанного SQL и обоих изменений
-  вместе на одном исходном снимке;
-- профили локальных и удалённых PostgreSQL, несколько схем, отдельная служебная
-  история и экспорт результатов.
-- создание тестового стенда из выбранных схем и передача варианта SELECT
-  из отдельной проверки в проверку всей транзакции.
+## Download
 
-Предварительная оценка не означает подтверждённое ускорение. Приложение может
-отклонить вариант из-за несовпадения результатов, замедления, нестабильных замеров
-или неподдерживаемой конструкции. Фактические проверки выполняют SQL и требуют
-ресурсов БД; для них используйте тестовую копию.
+| Platform | Version 1.1.0 | Getting started |
+| --- | --- | --- |
+| Windows 10 / 11 · x64 | **[Download installer (.exe)][windows]** | Run the installer for your Windows account. |
+| Linux · x86-64 | **[Download archive (.tar.gz)][linux]** | Extract the entire folder. Built on Ubuntu 24.04. |
+| macOS · Apple Silicon | **[Download app (.zip)][mac]** | Unzip the app or use Homebrew below. |
 
-## Установка
+[Installation and first launch](docs/release-1.1.0.md) · [SHA-256 checksums][hashes] · [All releases](https://github.com/Alexandch/predictive-query-optimization/releases)
 
-Готовые сборки для Windows x64, Linux x86_64 и macOS Apple Silicon доступны
-на [сайте проекта](https://alexandch.github.io/predictive-query-optimization/#download).
-В комплекте релиза есть `SHA256SUMS.txt`. Сборки Windows и macOS без доверенной
-подписи издателя. Нотарификация Apple не проводилась.
+The Windows and macOS builds lack a trusted publisher signature. The macOS app has not been notarized.
 
-Для macOS Apple Silicon можно подключить репозиторий проекта как отдельный
-источник Homebrew и установить Cask.
+<details>
+<summary>Install with Homebrew on Apple Silicon</summary>
 
 ```sh
 brew tap alexandch/pqo https://github.com/Alexandch/predictive-query-optimization.git
 brew install --cask alexandch/pqo/predictive-query-optimization
 ```
 
-## Язык интерфейса / Interface language
+</details>
 
-Начиная с версии 1.1.0 на стартовом экране и в настройках доступны русский и
-английский языки. По умолчанию используется русский. Сохраните нужные SQL и
-результаты до смены языка. После подтверждения приложение заново откроет
-рабочее окно и запомнит выбор. Пароли сеанса потребуется ввести повторно.
+**Switch to English** using the **Language** menu on the home screen or in Settings.
+The default is Russian. Save your work first. The workspace reopens in the selected language
+and clears session passwords. For a single session, start the app with `--language en`.
 
-**English UI** is available from version 1.1.0. Select **English** in the
-**Язык / Language** menu on the home screen or in Settings. Save your work
-before confirming. The workspace reopens and remembers your preference.
-For one session, pass `--language en` to the executable or run
-`python -m pqo.desktop --language en` from source. For a live
-demo on an isolated local PostgreSQL instance, run
-`python scripts/demo.py --language en`. Use the same language with `--review`
-to view saved results. Existing screenshots and SQL stay in their original language.
+![Four versions of a stock adjustment compared in the desktop app](web/overview-en.png)
 
-## Запуск из исходников
+*In the [recorded warehouse demo](web/measurements.csv), the transaction took 307.83 ms
+at baseline and 12.42 ms with an index and a rewrite. Timings depend on the data,
+hardware and server load.*
 
-Нужны Python 3.11+, доступный PostgreSQL и зависимости из
-[pyproject.toml](pyproject.toml). Готовый установщик предназначен для Windows
-10/11 x64. Команды ниже выполняются в PowerShell из корня репозитория:
+## Check your first query
+
+1. **Connect.** On the home screen, choose a local or remote PostgreSQL database and select the schemas to analyze. [Connection settings and privileges](docs/connections.md)
+2. **Create a test environment.** Copy the selected schemas to a working database for individual queries and a separate reference database for transactions. This requires PostgreSQL client tools and `CREATEDB` on the test server.
+3. **Analyze a query.** Paste a `SELECT` or choose a [matching example](examples). Get an XGBoost estimate from `EXPLAIN`, then test an index, a suggested rewrite or your own SQL on the working copy.
+4. **Compare the full transaction.** Send the edited query back to its original position. Compare the baseline, indexes alone, rewritten SQL alone and both changes together on fresh copies. Check read time, write time, index size and the final data.
+
+> [!IMPORTANT]
+> Estimated plans do not execute your statements. Measured trials **do execute SQL** and can
+> build indexes. Use a trusted test environment. Accepting a suggestion in History records
+> a decision. It does not deploy an index to production.
+
+[Transaction checks](docs/transactions.md) also cover savepoints, supported joined writes,
+CTEs and subqueries, selected row-level security policies and SQL procedures (`CALL`).
+Inspect two-session lock waits, compare isolation levels with 2–12 clients and profile
+resource usage. PQO can withhold a recommendation if data differs, timings drift,
+a step slows down or a statement falls outside the supported subset.
+
+## Guided demo
+
+[Explore the recorded example in your browser](https://alexandch.github.io/predictive-query-optimization/?lang=en#demo)
+or [set up the source environment](#run-from-source) and run the live demo from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\demo.py --language en
+```
+
+On Linux or macOS, run `.venv/bin/python scripts/demo.py --language en`.
+
+The live demo starts a temporary local PostgreSQL server. Install `initdb`, `postgres` and
+`pg_ctl` in the PostgreSQL installation directory or on `PATH`. It needs neither Docker nor
+credentials to your working database. The example uses 300,000 synthetic deliveries,
+50,000 SKUs and ten warehouses.
+
+<details>
+<summary>Explore all 24 steps, control the live demo and replay saved results</summary>
+
+| Steps | What to look for |
+| --- | --- |
+| 1–9 | Predict a five-SKU lookup, choose and accept an index in History, build it, reconcile warehouse totals with revised SQL and roll back the index. |
+| 10–15 | [Adjust stock for 100 items](examples/transactions/retail-demo-stock-adjustment.sql) with `UPDATE … FROM`, undo a duplicate credit at a `SAVEPOINT`, run `INSERT … ON CONFLICT` and reconcile stock. Test the index and rewrite separately. |
+| 16 | Compare the original transaction, an index on `sku`, a change from `MATERIALIZED` to `NOT MATERIALIZED` and both changes together. |
+| 17–19 | Profile resources, watch two sessions contend for a lock and run ten transactions per client with eight clients at each of two isolation levels. |
+| 20–23 | Remove an unnecessary sort from a warehouse report, then inspect history, the prediction chart and training settings. |
+| 24 | Review timings, data checks, index costs and load test results. |
+
+Step 16 takes several minutes. Two series of five repetitions per phase give 70 runs on
+fresh copies. See **Series** for the phase medians. A recommendation needs matching results
+and final data, gains of at least 5 ms and 5%, and no substantial regressions or drift.
+
+Use `--step` to pause between steps and press Enter in the terminal to advance.
+Use `list`, `show 11`, `prev` and `next` to browse results, `pause` to stop advancing,
+`run` to resume and `quit` to exit after cleanup. **Transactions → Demo results** shows
+the SQL, tables and logs. Add `--train` to train a separate XGBoost candidate.
+
+PQO saves `report.json` and screenshots under `artifacts/demo`. Replay the latest completed
+run offline, or pass its directory or report path after `--review`.
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\demo.py --language en --review
+```
+
+Use Alt+Left/Right to browse, Alt+Home for the start, Alt+C for the four-way comparison
+and Alt+End for the summary. **Autoplay** or `--review --play` starts at the first step.
+Set the seven-second interval with `--interval` and toggle playback with Alt+P.
+Saved SQL and screenshots keep their original language.
+
+To use an existing local test server, add `--existing-server` and use a role with
+`CREATEDB`. Both modes create and remove their own databases. The temporary server
+shuts down when the app closes.
+
+</details>
+
+## Run from source
+
+Use Python 3.11+ and the [desktop dependencies](pyproject.toml). From the repository root in PowerShell, run
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[desktop]"
-.\.venv\Scripts\python.exe -m pqo.desktop
+.\.venv\Scripts\python.exe -m pqo.desktop --language en
 ```
 
-Существующий сервер задаётся в настройках приложения. Для локального стенда
-с демонстрационными данными можно запустить Docker Compose:
+On Linux or macOS, run
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[desktop]"
+.venv/bin/python -m pqo.desktop --language en
+```
+
+Configure an existing server in Settings or start the sample databases with Docker Compose.
+In PowerShell, run the commands below. On Linux and macOS, copy `.env.example` to `.env`
+if the latter is missing, then run the same `docker compose` command.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up -d --wait
 ```
 
-По умолчанию стенд доступен на `localhost:55432`, БД и роль —
-`query_optimizer`. Начальные SQL выполняются при создании нового Docker volume;
-обычный перезапуск контейнера не применяет миграции к существующим данным.
+The default endpoint is `localhost:55432`. Both the database and role are `query_optimizer`.
+Initialization SQL runs once on a new volume. Restarting a container leaves existing data
+and migrations in place. Compose uses `.env`. Python CLI tools read the process environment
+and support `--help`. For shared history, configure a separate service database such as
+`pqo_service` and initialize its schema in Settings.
 
-В настройках выберите исследуемую БД, загрузите схемы и отметьте нужные.
-Для истории отдельно настройте служебную БД, например `pqo_service`, и подготовьте
-её схему через соответствующие кнопки. Пароли профилей не сохраняются между
-запусками. Подробности — в [руководстве по подключению](docs/connections.md).
+## Documentation
 
-## Использование
-
-1. На странице «Начало» подключите свою БД и выберите схемы.
-2. Создайте тестовый стенд: рабочую копию для запросов и эталон для транзакций.
-   Нужны клиентские утилиты PostgreSQL и право CREATEDB на выбранном тестовом сервере.
-3. Откройте анализ SQL, получите прогноз и отдельно проверьте индексы или замену SELECT.
-4. Загрузите транзакцию и проверьте общий эффект на свежих копиях эталона.
-   Выбранный SELECT можно открыть отдельно и вернуть его вариант кнопкой.
-
-Результаты и итоговые данные сверяются при полном прогоне. Неподтверждённый
-вариант не становится итоговой рекомендацией. Подробный маршрут — в
-[руководстве по приложению](docs/desktop-application.md).
-
-Вкладка «Транзакции» работает по [собственному протоколу](docs/transactions.md):
-получение планов не выполняет команды, а запись допускается только в ограниченных
-сценариях на одноразовых копиях. «Обучение» и «Эксперименты» доступны в расширенном
-режиме. SQL-примеры находятся в [examples](examples); выбирайте их под схемы
-подключённой базы.
-
-## Автоматическая демонстрация
-
-Из корня репозитория запустите приложение с отдельным временным PostgreSQL.
-Нужны серверные утилиты `initdb`, `postgres` и `pg_ctl` в каталоге установленного
-PostgreSQL или в `PATH`. Docker и пароль от рабочей БД не требуются.
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\demo.py
-```
-
-Сценарий моделирует инвентаризацию сети из 10 складов. В нём 300 000
-поступлений и 50 000 артикулов. Все данные синтетические.
-
-| Этапы | Что показывает приложение |
-|---|---|
-| 1–9 | Прогноз, поиск пяти артикулов, выбор и принятие индекса в истории, его создание, сверка складов с новым SQL и откат индекса |
-| 10–15 | [Корректировка 100 позиций](examples/transactions/retail-demo-stock-adjustment.sql) с `UPDATE … FROM`, откатом повторного начисления к `SAVEPOINT`, `INSERT … ON CONFLICT` и сверкой остатков. Отдельные пробы индекса и переписывания |
-| 16 | Сравнение исходной транзакции, индекса по `sku`, замены `MATERIALIZED` на `NOT MATERIALIZED` и двух изменений вместе |
-| 17–19 | Профиль ресурсов, ожидание блокировки между сессиями и 8 клиентов по 10 транзакций при каждом из двух уровней изоляции |
-| 20–23 | Удаление лишней сортировки в отчёте по складам, история, график прогноза и параметры обучения |
-| 24 | Сводка со временем транзакции, результатами сверки, затратами на индекс и показателями нагрузки |
-
-На этапе 16 приложение выполняет две серии по пять повторов на свежих копиях.
-Всего 70 прогонов, поэтому этап занимает несколько минут. В каждой серии
-сравниваются медианы фаз. Для рекомендации нужны совпадение результатов и
-итоговых данных, выигрыш от 5 мс и 5%, отсутствие существенных регрессий и
-дрейфа. Подробности доступны на вкладке «Серии». Повторный запуск может
-показать другой результат в зависимости от нагрузки на компьютер.
-
-Для показа с остановкой после каждого этапа добавьте `--step`. В том же
-PowerShell нажимайте Enter для перехода дальше. Команды `list` и `show 11`
-показывают список этапов и открывают этап по номеру. `prev` и `next` листают
-сохранённые результаты, `pause` останавливает переход к следующей проверке,
-`run` возвращает автоматический прогон, `quit` закрывает показ после очистки.
-
-В приложении откройте **Транзакции → Результаты демо**. Для этапов проверки
-доступны SQL, таблицы и протоколы. Параметр `--train` добавляет обучение
-отдельного кандидата XGBoost.
-
-Отчёт `report.json` и снимки экранов остаются в папке прогона в `artifacts/demo`.
-Чтобы открыть последний завершённый прогон без подключения к БД, выполните
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\demo.py --review
-```
-
-Для показа конкретного прогона укажите после `--review` его папку или путь к
-`report.json`. Этап выбирается из списка, сочетания Alt+← и Alt+→ листают
-результаты. Alt+Home открывает начало, Alt+C — сравнение четырёх вариантов,
-Alt+End возвращает к итогам.
-Кнопка «Автопоказ» или параметр `--review --play` запускает показ с первого
-этапа. По умолчанию каждый экран открыт 7 секунд. Интервал можно задать
-через `--interval`. Alt+P ставит показ на паузу и возобновляет его.
-
-Для запуска на уже работающем локальном тестовом сервере используйте
-`python scripts/demo.py --existing-server` в настроенном окружении проекта. Потребуется
-роль с правом `CREATEDB`. Оба режима создают собственные базы и удаляют их
-после прогона. Временный сервер останавливается при выходе из приложения.
-
-## Документация
-
-- [Работа с приложением](docs/desktop-application.md)
-- [Подключения и права](docs/connections.md)
-- [Индексы и переписывание SQL](docs/sql-rewrite-workflow.md)
-- [Транзакции и проверки на копиях](docs/transactions.md)
-- [Служебная схема и демонстрационные данные](docs/database-model.md)
-- [Калибровка прогноза](docs/database-calibration.md)
-- [Модели](models/README.md) и [обучение](docs/training-guide.md)
-- [Эксперименты и CLI](docs/experiments.md)
-- [Автоматические проверки](docs/testing.md)
-- [Сборка Windows](docs/windows-packaging.md)
-- [Резервное копирование](docs/backup-and-recovery.md)
-
-## Структура репозитория
-
-| Каталог | Назначение |
+| Task | Guides |
 | --- | --- |
-| `src/pqo` | анализ SQL, модели, проверки и интерфейс PyQt6 |
-| `database` | миграции, схемы и начальные данные |
-| `dataset` | измерения и опыт индексных действий |
-| `models` | веса, метрики и результаты контроля |
-| `examples` | SQL и транзакции для проверки |
-| `scripts` | сборка, резервное копирование и воспроизводимые проверки |
-| `tests` | модульные и интеграционные тесты |
+| Set up the desktop app | [First launch](docs/release-1.1.0.md) · [User guide](docs/desktop-application.md) · [Connections](docs/connections.md) |
+| Verify an optimization | [Indexes and SQL rewrites](docs/sql-rewrite-workflow.md) · [Transactions](docs/transactions.md) · [Calibration](docs/database-calibration.md) |
+| Manage data | [Service schema](docs/database-model.md) · [Backups and recovery](docs/backup-and-recovery.md) · [Datasets](dataset/postgresql/README.md) |
+| Work with models in advanced mode | [Models](models/README.md) · [Training](docs/training-guide.md) · [Experiments and CLI](docs/experiments.md) |
+| Develop and test | [Source](src/pqo) · [Database scripts](database) · [Tests](docs/testing.md) · [Windows packaging](docs/windows-packaging.md) |
 
-Параметры команд доступны через `--help`. Подключения CLI читаются из переменных
-окружения; файл `.env` используется Docker Compose и не загружается Python-кодом
-автоматически.
+## License
 
-## Лицензия
+[GNU GPL v3.0 only](LICENSE). Third-party components and datasets retain their own licenses,
+including [Pagila](database/vendor/pagila/LICENSE.txt).
 
-Код проекта распространяется по [GNU GPL версии 3](LICENSE) (GPL-3.0-only).
-Сторонние компоненты и данные сохраняют свои лицензии, включая
-[Pagila](database/vendor/pagila/LICENSE.txt).
+[windows]: https://github.com/Alexandch/predictive-query-optimization/releases/download/v1.1.0/PredictiveQueryOptimization-Setup-1.1.0.exe
+[linux]: https://github.com/Alexandch/predictive-query-optimization/releases/download/v1.1.0/PredictiveQueryOptimization-1.1.0-Linux-x86_64.tar.gz
+[mac]: https://github.com/Alexandch/predictive-query-optimization/releases/download/v1.1.0/PredictiveQueryOptimization-1.1.0-macOS-arm64.zip
+[hashes]: https://github.com/Alexandch/predictive-query-optimization/releases/download/v1.1.0/SHA256SUMS.txt

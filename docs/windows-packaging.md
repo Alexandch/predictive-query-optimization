@@ -1,80 +1,63 @@
-# Сборка Windows
+# Windows packaging and cross-platform releases
 
-Установщик для Windows 10/11 x64 собирается PyInstaller и Inno Setup 6.
-Он включает Python, Qt, зависимости и выбранные модели; PostgreSQL подключается
-отдельно. Версии пакета и установщика заданы в
-[pyproject.toml](../pyproject.toml) и [installer.iss](../packaging/installer.iss).
+PyInstaller and Inno Setup 6 build the Windows 10/11 x64 installer. It includes Python,
+Qt, dependencies and selected models. Connect to PostgreSQL separately. The package
+and installer versions live in [pyproject.toml](../pyproject.toml) and
+[installer.iss](../packaging/installer.iss).
 
-## Сборка
+## Build
 
-Нужны созданный `.venv` и установленный Inno Setup 6. Проверенная конфигурация
-сборки использует Windows x64 и Python 3.13.3; другие конфигурации проверяются отдельно.
+Create `.venv` and install Inno Setup 6. The verified build environment uses Windows
+x64 with Python 3.13.3. Test other configurations independently.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
 ```
 
-Скрипт устанавливает группы `desktop,build`, создаёт иконку, собирает EXE,
-запускает smoke-проверку загрузки Qt и моделей и формирует установщик.
-Результаты:
+The script installs the `desktop,build` dependency groups, creates the icon, builds
+the executable, smoke-tests Qt and model loading, then builds the installer.
 
-- `dist/PredictiveQueryOptimization` — каталог приложения;
-- `dist/installer/PredictiveQueryOptimization-Setup-<version>.exe` — установщик.
+- `dist/PredictiveQueryOptimization` contains the application.
+- `dist/installer/PredictiveQueryOptimization-Setup-<version>.exe` is the installer.
 
-Для сборки без установщика используйте `-SkipInstaller`, без повторной установки
-зависимостей — `-SkipDependencyInstall`. Обычная сборка очищает кэш PyInstaller;
-`-Incremental` оставляет его и не подходит для проверки, что исправления точно
-попали в выпуск.
+Use `-SkipInstaller` to build just the application or `-SkipDependencyInstall` to
+reuse installed dependencies. A regular build clears the PyInstaller cache.
+`-Incremental` retains it. Use a clean build for release verification.
 
-## Проверка дистрибутива
+## Verify the distribution
 
 ```powershell
 .\dist\PredictiveQueryOptimization\PredictiveQueryOptimization.exe --smoke-test
 ```
 
-Дополнительно проверьте обычный запуск с `QT_QPA_PLATFORM=windows`, последовательные
-прогнозы, обработку ошибки/отмены, переключение источников и фактические операции
-на отдельном стенде. Offscreen smoke не заменяет нативные события Windows.
-Автоматизация чистого профиля и EXE описана в [testing.md](testing.md).
+Also run with `QT_QPA_PLATFORM=windows` and check repeated predictions, error and
+cancellation handling, source switching and measured trials on a separate server.
+Offscreen tests do not exercise native Windows events. See [testing](testing.md)
+for clean-profile and executable automation.
 
-В Windows индексные DQN выполняют инференс через NumPy-экспорт тех же весов,
-без загрузки PyTorch в глубокую проверку. При изменении модели и признаков
-обновляйте приложение вместе с артефактами. `Prediction features are missing`
-означает несовместимый контракт, а не необходимость добавить нулевые признаки.
+Windows index inference uses NumPy exports of the same DQN weights. Deep analysis
+does not load PyTorch. Update the app and its artifacts together when changing
+features or models. `Prediction features are missing` signals an incompatible
+feature contract. Do not insert zeros for missing features.
 
-Если системная политика блокирует неподписанную сборку, для её распространения
-нужны доверенная подпись или решение администратора. Изменять системную политику
-для прохождения проверки приложение не должно.
+If policy blocks an unsigned build, obtain a trusted signature or consult the
+administrator. The application must leave system policy unchanged.
 
-## Установка и данные пользователя
+## Installation and user data
 
-По умолчанию приложение устанавливается в
-`%LOCALAPPDATA%\Programs\PredictiveQueryOptimization`, создаёт ярлык меню «Пуск»
-и необязательный ярлык рабочего стола. Удаление доступно через параметры Windows
-или `unins000.exe`.
+The default destination is `%LOCALAPPDATA%\Programs\PredictiveQueryOptimization`.
+Setup creates a Start menu shortcut and an optional desktop shortcut.
+Uninstall from Windows Settings or with `unins000.exe`.
 
-Локальные журналы и результаты хранятся в
-`%LOCALAPPDATA%\PredictiveQueryOptimization\artifacts`, настройки — в QSettings.
-Пути можно изолировать через `PQO_APP_DATA_ROOT` и `PQO_SETTINGS_FILE`.
-Обновление не должно сбрасывать выбранную модель, её резервную копию и профили.
-Перед выпуском проверьте это на отдельном профиле.
+Local logs and results live in `%LOCALAPPDATA%\PredictiveQueryOptimization\artifacts`.
+Settings use QSettings. Isolate the paths with `PQO_APP_DATA_ROOT` and
+`PQO_SETTINGS_FILE`. Before releasing, test an upgrade on a separate profile
+and verify the selected model, its backup and connection profiles survive.
 
-## Выпуск для трёх платформ
+## Release for all three platforms
 
-1. Обновите версию в `pyproject.toml` и `packaging/installer.iss`, добавьте
-   `docs/release-<версия>.md` с описанием сборок и ограничений.
-2. В GitHub Actions откройте **Desktop builds**. Обычный ручной запуск проверяет
-   сборки. Параметр `publish` включает публикацию только для ветки `main`.
-   В случае нехватки исполнителей macOS повторите отменённое задание.
-   Если после трёх успешных сборок не удалось создать выпуск, проверьте,
-   что релиза ещё нет. Поставьте лёгкий тег `v<версия>` на проверенный коммит,
-   отправьте тег в origin и укажите номер исходного запуска в `existing_run`
-   при повторной публикации. Чужой тег или незавершённая сборка блокируют выпуск.
-3. После проверок GitHub создаёт тег протестированного коммита, три дистрибутива
-   и `SHA256SUMS.txt`. Сайт обновляется через **Publish PQO website**.
-   Страница загрузок выбирает последний стабильный выпуск с полным набором файлов.
-4. Скачайте из релиза EXE, ZIP и SHA256SUMS.txt в `build/releases`.
-   Выполните `python scripts/distribution.py build/releases`. Скрипт проверяет
-   контрольные суммы, обновляет Cask и создаёт локальные файлы в `artifacts/publication/winget/manifests`.
-   Для локальной проверки укажите папку с четырьмя YAML в `winget validate --manifest`.
-   Загрузка в центральный каталог WinGet выполняется отдельно.
+1. Update `pyproject.toml` and `packaging/installer.iss`. Add `docs/release-<version>.md` with build details and limitations.
+2. Open **Desktop builds** in GitHub Actions. A normal manual run checks the builds. Enable `publish` to release from `main` only. Retry a canceled macOS job if runners were unavailable.
+3. If all three builds succeeded but publishing failed, first check whether the release already exists. If it does not, push a lightweight `v<version>` tag at the tested commit to `origin` and specify the original run ID in `existing_run` when retrying publication. A conflicting tag or incomplete build blocks publication.
+4. A successful release tags the tested commit and publishes three packages with `SHA256SUMS.txt`. **Publish PQO website** updates the site. Its download page selects the latest stable release with a complete asset set. Update the links in the [README](../README.md#download) for the new version.
+5. Download the EXE, ZIP and `SHA256SUMS.txt` to `build/releases`. Run `python scripts/distribution.py build/releases` to check hashes, update the Cask and generate local WinGet files under `artifacts/publication/winget/manifests`. Pass the directory containing the four YAML files to `winget validate --manifest`. Submit to the central WinGet catalog separately.

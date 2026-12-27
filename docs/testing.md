@@ -1,8 +1,8 @@
-# Проверки проекта
+# Testing PQO
 
-## Модульные тесты
+## Unit tests
 
-Из корня репозитория:
+From the repository root in PowerShell, run
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
@@ -10,43 +10,42 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
 ```
 
-PostgreSQL-тесты с отдельным разрешением пропускаются, пока не включён их флаг.
-Такой пропуск не является успешной интеграционной проверкой. Он не мешает
-модульным тестам парсера, моделей, интерфейса и политик рекомендаций.
+PostgreSQL integration tests are opt-in. A skipped group has not passed integration
+testing. Parser, model, UI and recommendation policy tests can run without those groups.
 
-## Подготовка локального стенда
+## Prepare a local test server
 
 ```powershell
 docker compose up -d --wait
 ```
 
-Подключение берётся из [переменных окружения](connections.md), а не из профиля GUI.
-Нужны доступная БД `query_optimizer` с исходными схемами и роль с CREATEDB для
-тестов, создающих свои временные БД. Используйте отдельный доверенный стенд.
+Use a dedicated trusted instance with the seeded `query_optimizer` database and
+[environment variables](connections.md). Tests ignore desktop profiles. A role with
+`CREATEDB` is required for tests that create temporary databases.
 
-Для университетских тестов дополнительно нужны `pqo_university_unseen`
-и `pqo_university_index_lab`. Если их ещё нет:
+University tests also require `pqo_university_unseen` and `pqo_university_index_lab`.
+If they do not yet exist, run
 
 ```powershell
 .\.venv\Scripts\python.exe -m pqo.unseen_database create
 .\.venv\Scripts\python.exe -m pqo.transaction_index_trial create-university-lab
 ```
 
-Команды не предназначены для пересоздания существующих БД. Второй вызов
-клонирует подготовленный источник; активные подключения к нему могут помешать.
+These commands create new databases. The second clones the prepared source, so active
+connections to it may prevent creation.
 
-## Интеграционные группы
+## Integration groups
 
-| Флаг со значением `1` | Проверка |
+| Set to `1` | Coverage |
 | --- | --- |
-| `PQO_INTEGRATION_TESTS` | базовый доступ к PostgreSQL, сбор и индексные проверки |
-| `PQO_UNIVERSITY_TESTS` | планы и кандидаты университетского стенда |
-| `PQO_TRANSACTION_TRIAL_TESTS` | реальные пробы SELECT на отдельной копии |
-| `PQO_DISPOSABLE_REPLAY_TESTS` | последовательное выполнение и очистка собственных копий |
-| `PQO_STATUS_INTEGRATION_TESTS` | процедура статусов, аудит и конкуренция |
-| `PQO_CONNECTION_INTEGRATION_TESTS` | раздельные подключения, история и подготовка копий через pg_dump/pg_restore |
+| `PQO_INTEGRATION_TESTS` | Basic PostgreSQL access, data collection and index checks |
+| `PQO_UNIVERSITY_TESTS` | Plans and candidates on the university fixture |
+| `PQO_TRANSACTION_TRIAL_TESTS` | Measured `SELECT` trials on a separate copy |
+| `PQO_DISPOSABLE_REPLAY_TESTS` | Ordered execution and cleanup on disposable databases |
+| `PQO_STATUS_INTEGRATION_TESTS` | Status procedure, auditing and concurrency |
+| `PQO_CONNECTION_INTEGRATION_TESTS` | Separate connections, history and copies with `pg_dump` and `pg_restore` |
 
-Полный прогон после подготовки стенда:
+To run all groups after setup, use
 
 ```powershell
 $env:PQO_INTEGRATION_TESTS = "1"
@@ -58,241 +57,183 @@ $env:PQO_CONNECTION_INTEGRATION_TESTS = "1"
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider --maxfail=1
 ```
 
-`scripts/verify.ps1` поднимает Docker, включает только базовый
-`PQO_INTEGRATION_TESTS` и проверяет комплектные модели. Он не заменяет включение
-остальных пяти групп.
+`scripts/verify.ps1` starts Docker, enables only `PQO_INTEGRATION_TESTS` and checks
+the bundled models. Enable the remaining five groups separately.
 
-## Сквозная проверка транзакций
+## End-to-end transaction checks
 
 ```powershell
 .\.venv\Scripts\python.exe -m pqo.transaction_acceptance --output artifacts\transaction-acceptance --confirm-trusted-laboratory-server
 ```
 
-Исполнитель создаёт собственные фикстуры и одноразовые БД на трёх схемах,
-проверяет индексы, замену SELECT, несовпадение результатов, отмену и очистку.
-Нужен новый каталог результатов. Фактические режимы и ограничения описаны в
-[transactions.md](transactions.md). Технический успех не требует положительного
-ускорения каждого сценария.
+Choose a new output directory. The runner creates fixtures and disposable databases
+across three schemas. It checks indexes, `SELECT` replacement, mismatched results,
+cancellation and cleanup. A valid run can conclude that a change offers no measurable
+benefit. See [execution modes and limits](transactions.md).
 
-## Проверка приложения
+## Desktop checks
 
-Загрузка GUI-зависимостей и моделей без анализа SQL:
+Load Qt and the models without analyzing SQL.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pqo.desktop --smoke-test
 ```
 
-Для чистого профиля есть отдельный SSL-стенд с двумя источниками, служебной БД
-и ролью только для чтения:
+For a clean profile, run the SSL fixture with two sources, a service database and a
+read-only role.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\clean_profile_acceptance.py --postgres-bin "C:\Program Files\PostgreSQL\18\bin" --openssl "C:\Program Files\Git\mingw64\bin\openssl.exe" --output C:\Temp\pqo-clean-check --confirm-local-laboratory
 ```
 
-Укажите свои установленные binaries и новый каталог с латинским путём.
-С `--executable` проверяется собранный EXE, без него — исходники. Сценарий
-проверяет SSL, новый запуск и перезапуск, профили, историю, отказ служебной БД,
-read-only роль, переписывание и сохранность рабочих настроек. Он останавливает
-собственный кластер и оставляет отчёт; чужие серверы не открывает.
-Это локальная проверка, а не испытание удалённого сервера или другого компьютера.
-Стенд также проверяет, что приложение может сопоставить сессии живой серверный
-процесс и получить его CPU и выборки RSS. Для прогона нужна зависимость `psutil`
-из группы `desktop` или `dev`.
+Supply your installed PostgreSQL binaries and a new output directory with an ASCII
+path. Use `--executable` for the packaged EXE or omit it to run from source.
+The test covers SSL, initial launch and restart, profiles, history, service database
+outage, a read-only role, rewrites and preservation of existing settings. It stops
+its own cluster, leaves a report and connects only to its own servers.
 
-Сборки Linux и macOS запускаются на своих ОС через workflow
-[`desktop-platforms.yml`](../.github/workflows/desktop-platforms.yml).
-Workflow прогоняет полный модульный набор на Linux и проверки SQL, прогноза
-и транзакций на macOS. Затем он запускает упакованное приложение с
-`--smoke-test` и сохраняет архив. Проверка offscreen подтверждает загрузку
-интерфейса и моделей.
+This local test also maps a session to a live PostgreSQL server process and samples
+CPU and RSS. Install `psutil` from the `desktop` or `dev` group. Remote servers and
+other machines require separate tests.
 
-Для нативной Windows-проверки используйте `QT_QPA_PLATFORM=windows`:
-offscreen не воспроизводит все события оконной системы. Порядок проверки
-установщика приведён в [windows-packaging.md](windows-packaging.md).
+[Desktop builds](../.github/workflows/desktop-platforms.yml) runs the full unit suite
+on Linux and SQL, prediction and transaction checks on macOS. Each platform then runs
+the packaged app with `--smoke-test` and saves the archive. Offscreen checks verify
+interface and model loading. For native Windows events, use `QT_QPA_PLATFORM=windows`
+and follow [Windows packaging](windows-packaging.md).
 
-`--workflow-smoke-test` проверяет маршрут «Начало» → подключение → создание
-эталона и рабочей БД → отдельное сравнение SELECT → возврат замены → полный
-прогон транзакции. Нужны подготовленный `pqo_insert_source` (команда
-`python -m pqo.unseen_database create-insert-select`), схема `retail`,
-клиентские утилиты PostgreSQL, новый `PQO_SETTINGS_FILE`, отдельный
-`PQO_APP_DATA_ROOT` и явный `PQO_WORKFLOW_COPY_CONFIRMED=1`.
-Сценарий принимает только эту известную синтетическую БД. Он оставляет две
-подготовленные БД `pqo_wflow_*` для независимой сверки; имена, OID и владельцы
-сохраняются в журнале. Семь одноразовых БД полного прогона удаляются исполнителем.
-Рабочие настройки пользователя для этой проверки использовать нельзя.
+## Native workflow tests
 
-Более широкая проверка нового интерфейса из исходников:
+> [!IMPORTANT]
+> Use a new `PQO_SETTINGS_FILE` and a separate `PQO_APP_DATA_ROOT` for every native
+> test. Never use your working profile. These tests execute writes on their own copies.
+
+`--workflow-smoke-test` follows **Home → connect → create reference and working
+databases → compare a SELECT → return the alternative → replay the full transaction**.
+
+- Prepare `pqo_insert_source` with `python -m pqo.unseen_database create-insert-select`. Only that known synthetic source is accepted. Select `retail` and install the PostgreSQL client tools.
+- Set `PQO_WORKFLOW_COPY_CONFIRMED=1` explicitly and use the isolated paths above.
+- The runner removes seven disposable databases. It retains two prepared `pqo_wflow_*` databases for independent verification and records exact names, OIDs and owners. Check all three identifiers before removing either database.
+
+For a broader UI test from source, run
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\workflow_acceptance.py --output artifacts\workflow-acceptance --confirm-local-laboratory
 ```
 
-Нужны локальный доверенный PostgreSQL, CREATEDB и клиентские утилиты.
-Сценарий создаёт собственные новые БД на схемах retail/logistics/university,
-в нативном Qt-окне нажимает кнопки подготовки стенда, прогноза, глубокой проверки,
-подбора общего индекса и переписывания. Проверяются весь порядок команд, данные,
-неизменность источника и рабочих настроек, отмена после записи и удаление своих БД.
-Отдельный SELECT, совпавший на начальных данных, обязан быть отклонён, если он
-дал другой результат после предшествующего UPDATE. Пороги времени зафиксированы
-до пробы; нестабильные замеры не превращаются в рекомендацию.
-Нужен новый каталог: в нём остаются JSON-протоколы, SQL-примеры и снимки окон.
-Это проверка GUI из исходников; установленный EXE проверяется отдельными
-встроенными smoke-сценариями.
+This script requires trusted local PostgreSQL, `CREATEDB`, client tools and a new output
+directory. It creates databases for retail, logistics and university. It clicks through
+environment setup, prediction, measured index trials, shared index selection and rewriting
+in a native Qt window. It checks statement order, resulting data, unchanged source and
+settings, cancellation after a write and removal of its databases.
 
-С `--matrix` тот же сценарий проверяет «Итоговую оптимизацию»: один закрытый
-снимок, четыре варианта, 14 прогонов и 15 одноразовых БД при двух сериях.
-Сверяются вручную рассчитанные результаты всех команд и итоговые строки;
-`--domain retail` позволяет повторить только одну схему.
-Нативная встроенная `--workflow-smoke-test` с дополнительным
-`PQO_SMOKE_OPTIMIZATION=1` после обычного маршрута выполняет и эту проверку.
-Она по-прежнему требует известный синтетический `pqo_insert_source`, отдельные
-настройки, каталог артефактов и `PQO_WORKFLOW_COPY_CONFIRMED=1`.
+A standalone `SELECT` that matches on initial data must be rejected if it differs after a
+preceding `UPDATE`. Thresholds are set before measurement and unstable runs cannot produce
+a recommendation. The output contains JSON reports, SQL examples and screenshots.
+Use the built-in smoke scenarios to test the installed EXE separately.
 
-На известных синтетических `pqo_university_unseen`/`pqo_university_index_lab`
-GUI-проверки `--transaction-replay-smoke-test` и
-`--transaction-select-rewrite-smoke-test` также принимают
-`PQO_SMOKE_JOIN_REPLAY=1`: выбирается комплектный `university-join-replay.sql`.
-Нужны отдельный `PQO_SETTINGS_FILE`, каталог `PQO_APP_DATA_ROOT` и соответствующие
-подтверждения `PQO_REPLAY_COPY_CONFIRMED=1`, `PQO_REPLAY_REFERENCE=pqo_university_index_lab`
-либо `PQO_SELECT_REWRITE_COPY_CONFIRMED=1`,
-`PQO_SELECT_REWRITE_REFERENCE=pqo_university_index_lab`. Источник профиля должен
-быть `pqo_university_unseen`, разрешённая схема — только `university`.
-Проверки исполняют реальные DML на своих копиях; рабочий профиль использовать нельзя.
-`PQO_SMOKE_ISOLATION_REPLAY=1` вместо JOIN-флага выбирает
-`university-isolation-savepoints.sql`: нативные проверки дополнительно сверяют
-фактический REPEATABLE READ и сохранение ROLLBACK TO при индексной пробе и замене SELECT.
+### Four-way comparison
 
-`tests/test_transaction_replay.py` также проверяет видимость между двумя
-подключениями для четырёх уровней изоляции, отсутствие преждевременного снимка
-из служебной настройки тайм-аута, наследование режимов эталона, READ ONLY DEFERRABLE,
-вложенные/повторные SAVEPOINT, полный ROLLBACK и реальный отказ 40001 с очисткой.
-Все записи этих тестов направляются в собственные временные лабораторные БД.
+Add `--matrix` for **Overall optimization**. Two series use one sealed snapshot,
+four variants, 14 executions and 15 disposable databases. Compare all statement
+results and final rows against manually calculated expectations. Use `--domain retail`
+to rerun just that schema. With `--workflow-smoke-test`, set `PQO_SMOKE_OPTIMIZATION=1`
+to add the same comparison after the normal workflow. The synthetic source, separate
+paths and explicit copy confirmation are still required.
 
-`tests/test_transaction_defaults.py` использует тот же явный флаг
-`PQO_DISPOSABLE_REPLAY_TESTS=1`. Проверяются serial, обе формы identity,
-константные/неиспользуемые/запрещённые вызываемые DEFAULT, неявные столбцы,
-SAVEPOINT и полный ROLLBACK, несовпадение SELECT, отмена после выдачи номера,
-отрицательный шаг последовательности и сохранность номеров эталона.
-Для нативных GUI-проверок этого сценария сначала создайте отдельный стенд
-`python -m pqo.unseen_database create-defaults`, затем задайте
-`PQO_SMOKE_DEFAULTS_REPLAY=1`, источник `pqo_defaults_source`, схему `retail`
-и соответствующий `PQO_REPLAY_REFERENCE`/`PQO_SELECT_REWRITE_REFERENCE` равным
-`pqo_defaults_index_lab`. Подтверждения и изолированный профиль обязательны,
-как в описанных выше проверках. Строки, выданные ID и состояния последовательностей
-сверяются во всех шести фазах; рабочие БД и настройки не меняются.
+### Replay and rewrite fixtures
 
-UPSERT проверяется в `tests/test_transaction_upsert.py` с тем же флагом
-`PQO_DISPOSABLE_REPLAY_TESTS=1`: DO NOTHING/UPDATE/WHERE/RETURNING, EXCLUDED и псевдонимы,
-составные и nullable ключи, NULLS NOT DISTINCT, DEFAULT обеих ветвей, четыре уровня
-изоляции, COMMIT/ROLLBACK/SAVEPOINT, ошибка 21000, отмена и замена SELECT.
-Проверяется порядок DEFAULT VALUES и ON CONFLICT после разбора, подстановки параметров
-и формирования замены: генератор SQL не должен переставлять эти части команды.
+Pick one mode and one fixture below. Disable the other fixture selectors.
 
-Для нативного сценария создайте стенд `python -m pqo.unseen_database create-upsert`.
-Задайте `PQO_SMOKE_UPSERT_REPLAY=1`, источник `pqo_upsert_source`, схему `retail`,
-эталон `pqo_upsert_index_lab` в соответствующем подтверждённом режиме GUI-проверки.
-Остальные флаги сценария JOIN/isolation/defaults отключите. Рабочий профиль не используется.
+| Mode | Required settings |
+| --- | --- |
+| `--transaction-replay-smoke-test` | `PQO_REPLAY_COPY_CONFIRMED=1` and `PQO_REPLAY_REFERENCE` set to the reference database |
+| `--transaction-select-rewrite-smoke-test` | `PQO_SELECT_REWRITE_COPY_CONFIRMED=1` and `PQO_SELECT_REWRITE_REFERENCE` set to the reference database |
 
-`tests/test_transaction_insert_select.py` добавляет проверки прямого SELECT/JOIN,
-агрегатов, раскрытия звёздочек по каталогам, неявных столбцов, самовставки,
-пустого источника, явного NULL, предыдущих UPDATE, UPSERT и SAVEPOINT.
-Проверяются четыре уровня изоляции, замена отдельного SELECT, отмена и превышение
-лимита строк. В отдельной пробе новый индекс меняет порядок источника:
-бизнес-проекции совпадают, но автоматические ID связываются с другими строками.
-Такая проба обязана отклонить рекомендацию по итоговым данным.
+| Selector | Source / schema | Reference | Fixture setup or example |
+| --- | --- | --- | --- |
+| `PQO_SMOKE_JOIN_REPLAY=1` | `pqo_university_unseen` / `university` | `pqo_university_index_lab` | `university-join-replay.sql` |
+| `PQO_SMOKE_ISOLATION_REPLAY=1` | `pqo_university_unseen` / `university` | `pqo_university_index_lab` | `university-isolation-savepoints.sql` |
+| `PQO_SMOKE_DEFAULTS_REPLAY=1` | `pqo_defaults_source` / `retail` | `pqo_defaults_index_lab` | `python -m pqo.unseen_database create-defaults` |
+| `PQO_SMOKE_UPSERT_REPLAY=1` | `pqo_upsert_source` / `retail` | `pqo_upsert_index_lab` | `python -m pqo.unseen_database create-upsert` |
+| `PQO_SMOKE_INSERT_SELECT_REPLAY=1` | `pqo_insert_source` / `retail` | `pqo_insert_index_lab` | `python -m pqo.unseen_database create-insert-select` |
 
-Нативный сценарий: `python -m pqo.unseen_database create-insert-select`,
-`PQO_SMOKE_INSERT_SELECT_REPLAY=1`, источник `pqo_insert_source`, схема `retail`,
-эталон `pqo_insert_index_lab`; остальные флаги выбора сценария отключены.
-Оба GUI-режима проверяют шесть новых копий с одинаковым закрытым снимком:
-индекс на источнике и замену самостоятельного SELECT при неизменном INSERT SELECT.
+Allow only the listed schema. For the university reference, set
+`PQO_REPLAY_REFERENCE=pqo_university_index_lab` or
+`PQO_SELECT_REWRITE_REFERENCE=pqo_university_index_lab`. The isolation fixture checks
+effective `REPEATABLE READ` and preservation of `ROLLBACK TO` for both modes.
+Defaults tests compare rows, issued IDs and sequence states across all six phases.
+The insert-select modes use six fresh copies of the same sealed snapshot to test
+a source index or standalone query replacement while keeping `INSERT SELECT` intact.
 
-`tests/test_transaction_joined_dml.py` с `PQO_DISPOSABLE_REPLAY_TESTS=1` проверяет
-UPDATE FROM/DELETE USING: составные немедленные уникальные ключи, LEFT/self JOIN,
-списки источников, повторные совпадения DELETE, RETURNING, вызываемые DEFAULT,
-serial, видимость предыдущей записи, четыре уровня изоляции и SAVEPOINT/ROLLBACK.
-Отдельно проверяются отказ до копирования при неоднозначности/отложенном UNIQUE,
-отмена после записи, ошибка 23505 и четырёхвариантная проверка с заменой SELECT.
-Фикстуры создаются тестами; исходная БД и эталон остаются неизменными.
+### Additional workflow scenarios
 
-Нативный сквозной сценарий на существующем стенде INSERT SELECT выбирается
-флагом `PQO_SMOKE_JOINED_DML=1` вместе с `--workflow-smoke-test`.
-Он использует `retail-joined-dml-savepoints.sql`: UPDATE FROM, INSERT SELECT/UPSERT,
-DELETE USING внутри откатываемой точки и замену SELECT 8.
-`PQO_SMOKE_OPTIMIZATION=1` добавляет четырёхвариантное сравнение на одном снимке.
-Используйте отдельные `PQO_SETTINGS_FILE` и `PQO_APP_DATA_ROOT`; после проверки
-сверьте исходную БД, результаты, номера последовательностей и удаление всех
-одноразовых копий. Подготовленные рабочая БД и эталон остаются для проверки;
-удалять их можно только по записанным точным имени, OID и владельцу.
+Use `--workflow-smoke-test` with the isolated insert-select fixture and the same
+confirmation as above. Verify the source, results, sequence numbers and cleanup.
+The working database and reference remain available for independent checks.
 
-Восстановление подключения проверяется в `tests/test_transaction_auth.py`:
-отсутствующий/неверный пароль, отмена ввода, смена профиля/SQL, блокировка действий
-на время повторного EXPLAIN и отсутствие пароля в настройках. С флагом
-`PQO_UNIVERSITY_TESTS=1` выполняется реальное получение планов примера с joined DML
-после ошибки аутентификации; данные эталона сверяются до и после.
-`PQO_SMOKE_AUTH_RECOVERY=1` добавляет эту проверку к нативному
-`--workflow-smoke-test` на отдельном профиле и собственном стенде.
+| Selector | Expected behavior |
+| --- | --- |
+| `PQO_SMOKE_JOINED_DML=1` | `retail-joined-dml-savepoints.sql` runs `UPDATE FROM`, `INSERT SELECT` with UPSERT, `DELETE USING` inside a rolled-back savepoint and a replacement for statement 8. |
+| `PQO_SMOKE_AUTH_RECOVERY=1` | Recover from an authentication failure on an isolated profile and retry estimated plans. |
+| `PQO_SMOKE_CTE=1` | `retail-cte-savepoints.sql` compares `MATERIALIZED` and `NOT MATERIALIZED` for statement 8, then verifies the replacement across writes and rollback. |
+| `PQO_SMOKE_PREDICATES=1` | `retail-predicate-savepoints.sql` tests statement 8 alone, then replaces a join with `EXISTS` across writes, UPSERT, a savepoint and rollback. |
 
-`tests/test_transaction_cte.py` с `PQO_DISPOSABLE_REPLAY_TESTS=1` проверяет
-области видимости, цепочки, повторные ссылки и оба вида материализации,
-агрегаты/NULL, CTE перед INSERT/UPDATE/DELETE, звёздочки/DEFAULT/serial,
-четыре уровня изоляции, SAVEPOINT и полный ROLLBACK. Проверяются отказ при
-неоднозначности до создания копий, EXPLAIN без записи, отмена и ошибка 22012,
-сравнение четырёх вариантов и отказ неправильной замене SELECT.
+Add `PQO_SMOKE_OPTIMIZATION=1` for the four-way comparison in the joined DML, CTE
+and predicate scenarios.
 
-`PQO_SMOKE_CTE=1` выбирает `retail-cte-savepoints.sql` в нативной проверке
-`--workflow-smoke-test`. SELECT 8 проходит отдельное сравнение MATERIALIZED /
-NOT MATERIALIZED, затем замена проверяется в полном контексте записи и отката.
-Остальные подтверждения/изоляция профиля и очистка — как в сценарии joined DML.
+## Transaction regression coverage
 
-`tests/test_transaction_predicates.py` проверяет корреляцию EXISTS/NOT EXISTS,
-IN/NOT IN, NULL и дубликаты, затенение псевдонимов, границы CTE, раскрытие
-звёздочек, сохранение команд и отказ скалярным/побочным конструкциям.
-С `PQO_DISPOSABLE_REPLAY_TESTS=1` добавляются прогоны с записью на всех уровнях
-изоляции, SAVEPOINT/ROLLBACK, EXPLAIN и кандидаты, полный контроль четырёх
-вариантов, отмена, ошибки, очистка и отказ неправильной замене NOT IN.
+The following suites live in [tests](../tests). Enable `PQO_DISPOSABLE_REPLAY_TESTS=1`
+for disposable PostgreSQL runs. The authentication suite uses `PQO_UNIVERSITY_TESTS=1`
+for its live plan check.
 
-`PQO_SMOKE_PREDICATES=1` выбирает `retail-predicate-savepoints.sql` в нативном
-`--workflow-smoke-test`: SELECT 8 проверяется отдельно, затем замена JOIN на
-EXISTS проходит полный контекст записи, UPSERT, SAVEPOINT и отката. Для общего
-сравнения четырёх вариантов дополнительно задаётся `PQO_SMOKE_OPTIMIZATION=1`.
+- **`test_transaction_replay.py`** checks two-connection visibility at all four isolation levels, timeout setup without an early snapshot, inherited reference modes, `READ ONLY DEFERRABLE`, nested and repeated savepoints, full rollback, a real `40001` failure and cleanup.
+- **`test_transaction_defaults.py`** covers serial, both identity forms, constant, unused and prohibited evaluated defaults, implicit columns, savepoints, full rollback, mismatched reads, cancellation after number allocation, negative sequence increments and unchanged reference sequence numbers.
+- **`test_transaction_upsert.py`** covers `DO NOTHING`, `DO UPDATE`, `WHERE`, `RETURNING`, `EXCLUDED`, aliases, composite and nullable keys, `NULLS NOT DISTINCT` and defaults on both paths. It checks all four isolation levels, commit, rollback, savepoints, `21000`, cancellation and query replacement. Parsing, binding and rewriting must keep `DEFAULT VALUES` before `ON CONFLICT`.
+- **`test_transaction_insert_select.py`** checks direct reads and joins, aggregates, catalog expansion of stars, implicit columns, self-insertion, empty sources, explicit nulls, prior updates, UPSERT and savepoints. It covers all isolation levels, replacement, cancellation and row caps. An index that changes the association of generated IDs with business rows must be rejected even when business projections match.
+- **`test_transaction_joined_dml.py`** verifies `UPDATE FROM` and `DELETE USING` with immediate composite unique keys, left and self joins, source lists, repeated delete matches, `RETURNING`, evaluated defaults, serial, earlier writes, all isolation levels and savepoint rollback. Ambiguity and deferred uniqueness fail before copying. The suite also checks cancellation after writing, `23505`, four-way comparison with a replacement and unchanged source and reference data.
+- **`test_transaction_auth.py`** checks missing and wrong passwords, cancellation, profile and SQL changes, locked actions during a repeated `EXPLAIN` and absence of persisted passwords. The live test retries the joined DML example after authentication fails and compares reference data before and after.
+- **`test_transaction_cte.py`** covers scope, chains, repeated references, both materialization modes, aggregates and nulls, CTEs before writes, stars, defaults, serial, all isolation levels, savepoints and full rollback. It checks ambiguity before copying, plans without writes, cancellation, `22012`, four-way comparison and rejection of an incorrect rewrite.
+- **`test_transaction_predicates.py`** covers correlated `EXISTS`, `NOT EXISTS`, `IN` and `NOT IN`, nulls, duplicates, alias shadowing, CTE boundaries, star expansion, statement preservation and rejection of unsupported scalar or side-effecting expressions. Live tests add writes across isolation levels, savepoints, rollback, plans, index candidates, four-way comparison, cancellation, errors, cleanup and rejection of an invalid `NOT IN` rewrite.
 
-`tests/test_transaction_concurrency.py` с `PQO_DISPOSABLE_REPLAY_TESTS=1`
-проверяет реальное ожидание записи, взаимоблокировку 40P01, конфликты 40001,
-повторное чтение на четырёх уровнях изоляции, тайм-аут команды и отмену в фоне.
-Перед удалением копии независимо читаются итоговые строки; проверяются исходные
-данные эталона и отсутствие всех собственных БД. Ошибка 22012, неверное ожидание
-блокировки, неподдерживаемые триггеры, расписания и отсутствие пароля не должны
-выглядеть как успешный запуск. UI-проверки покрывают запрет повторного старта,
-блокировку остальных действий, экспорт и отбрасывание устаревшего результата.
+## Concurrency and resource checks
 
-`--concurrency-smoke-test` выполняет семь сценариев через настоящий интерфейс
-на известном синтетическом `pqo_insert_source` и эталоне `pqo_insert_index_lab`.
-Нужны отдельные `PQO_SETTINGS_FILE`, `PQO_APP_DATA_ROOT` и явный
-`PQO_WORKFLOW_COPY_CONFIRMED=1`; другие источники блокируются. Сценарии включают
-четыре примера, READ COMMITTED для повторного чтения, REPEATABLE READ для
-конфликтующей записи и отмену. В протоколе остаются фактические отчёты, строки
-из двух известных синтетических записей, сведения о busy-блокировке UI и очистке.
+Both native checks below use `pqo_insert_source`, `pqo_insert_index_lab`, isolated
+settings and data paths and `PQO_WORKFLOW_COPY_CONFIRMED=1`. Run the installed EXE
+and source separately. Both checks independently read two known synthetic records
+before cleanup.
 
-`tests/test_transaction_resources.py` проверяет включённые счётчики корня без
-двойного сложения детей, неизвестные значения вместо нулей, память операторов,
-реальные temp spill и WAL, изоляцию копий, RETURNING, INSERT SELECT/UPSERT/CTE,
-SAVEPOINT, последовательности и все уровни изоляции. Неправильная замена SELECT
-и несовпадение числа выходных строк блокируют подтверждение профиля. Проверяются
-отмена, ошибка выражения и отказ неподдерживаемым триггерам до клонирования.
-Отдельный сквозной тест сравнивает UPDATE, DELETE и SELECT с альтернативными
-фильтрами, итоговые записи триггера аудита и отказывает при расхождении данных.
-Тесты `test_transaction_roles_and_calls.py` проверяют реальный CALL под
-политикой RLS, видимость результата для роли, полный итоговый снимок и отказ
-неподдерживаемым политикам и процедурам до создания копий. Для этих тестов
-лабораторная роль подключения должна иметь право создавать тестовые роли.
-Для PostgreSQL-проверок нужен `PQO_DISPOSABLE_REPLAY_TESTS=1`.
+### Concurrent sessions
 
-`--resources-smoke-test` на изолированном профиле и известном синтетическом
-`pqo_insert_source` выполняет семь сценариев через реальный интерфейс: исходный,
-индексы, SELECT, оба изменения, spill, полный ROLLBACK и отмена. Используется
-`PQO_WORKFLOW_COPY_CONFIRMED=1`, эталон `pqo_insert_index_lab`; перед удалением
-собственных копий независимо читаются две известные записи. Проверяются
-счётчики, состояния, запрет повторного старта и отсутствие изменений источника,
-эталона, пользовательских настроек и модели. Установленный EXE проверяется
-отдельно от запуска из исходников.
+`--concurrency-smoke-test` runs seven UI cases on the known fixture only. It covers
+four built-in examples, a repeated read under `READ COMMITTED`, a write conflict under
+`REPEATABLE READ` and cancellation. The report includes measured results, sample rows,
+UI locking while busy and cleanup.
+
+`tests/test_transaction_concurrency.py` checks actual write waits, deadlock `40P01`,
+serialization failures `40001`, repeated reads across all four isolation levels,
+statement timeout and background cancellation. It verifies final rows independently,
+unchanged reference data and removal of owned databases. Division by zero (`22012`),
+unexpected waits, unsupported triggers or schedules and missing passwords must fail.
+UI tests cover duplicate starts, competing actions, export and stale results.
+
+### Resources, roles and procedures
+
+`--resources-smoke-test` covers the baseline, indexes, rewrite, both changes together,
+a spill to disk, full rollback and cancellation. It verifies counters, state, duplicate
+start prevention and preservation of the source, reference, settings and model.
+
+`tests/test_transaction_resources.py` checks inclusive root counters without double
+counting child nodes, unknown values, operator memory, actual temporary spills and
+WAL, isolated copies, `RETURNING`, insert-select, UPSERT, CTEs, savepoints, sequences
+and all isolation levels. Incorrect rewrites and mismatched row counts block profile
+confirmation. It also checks cancellation, expression errors and rejection of
+unsupported triggers before cloning. A separate end-to-end test compares alternative
+filters on `UPDATE`, `DELETE` and `SELECT`, checks audit trigger rows and rejects
+divergent data.
+
+`test_transaction_roles_and_calls.py` covers an actual `CALL` under RLS, results
+visible to the role, the full final snapshot and rejection of unsupported policies and
+procedures before creating copies. The laboratory connection needs permission to
+create test roles. Enable `PQO_DISPOSABLE_REPLAY_TESTS=1` for live PostgreSQL tests.

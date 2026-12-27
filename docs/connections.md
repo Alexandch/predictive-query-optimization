@@ -1,99 +1,91 @@
-# Подключения к PostgreSQL
+# Connecting to PostgreSQL
 
-У приложения два независимых подключения:
+PQO uses two independent connections. They can point to different servers.
 
-- исследуемая БД — SQL, оценочные планы, прогноз и фактические проверки;
-- служебная БД — схема `pqo`, история и решения по рекомендациям разных источников.
+| Connection | Purpose |
+| --- | --- |
+| Source or working database | SQL analysis, estimated plans, predictions and measured trials |
+| Service database | The `pqo` schema, history and decisions about recommendations from multiple sources |
 
-Они могут находиться на разных серверах. В исследуемую БД не нужно устанавливать
-служебные объекты. Профиль содержит адрес сервера, роль, схемы и SSL-параметры;
-пароль используется только в памяти текущего процесса.
+The source requires no PQO service objects. A profile stores the address, role, selected
+schemas and SSL options. Passwords last only for the current process.
 
-## Добавление источника
+## Add a source
 
-1. Откройте «Настройки» → «Добавить подключение» и задайте имя профиля.
-2. Укажите хост, порт, существующую БД и роль, введите пароль.
-3. Настройте SSL. `require` требует шифрование; `verify-full` также проверяет
-   доверенный сертификат и имя сервера. Для него укажите корневой сертификат CA.
-4. Нажмите «Подключиться и загрузить схемы», отметьте нужные схемы и сохраните.
-5. Используйте квалифицированные имена таблиц, например `sales.orders`.
+1. Open **Settings → Add connection** and name the profile.
+2. Enter the host, port, existing database, role and password.
+3. Choose SSL settings. `require` requires encryption. `verify-full` also verifies the server name and certificate against a trusted CA. Supply the root CA certificate for this mode.
+4. Click **Connect and load schemas**, select the schemas to analyze and save.
+5. Qualify table names in SQL, for example `sales.orders`.
 
-`public` — одна схема, а не все схемы сервера. Анализатор принимает имена схем
-из латинских букв, цифр и `_`, начинающиеся с буквы или `_`. Выбор схем ограничивает
-область анализа и не заменяет права PostgreSQL.
+Selecting `public` selects just that schema. The analyzer accepts schema names matching
+`[A-Za-z_][A-Za-z0-9_]*`. The selection limits analysis scope. PostgreSQL privileges still apply.
 
-Профили переключаются верхним списком БД. Смена источника сбрасывает планы,
-результаты и доступность применения старых рекомендаций; исходный SQL остаётся
-в редакторе. Во время фоновой операции переключение недоступно.
+Switch profiles using the database selector at the top. PQO keeps the original SQL but clears
+plans, results and the ability to apply earlier recommendations. The selector is locked during
+background operations. For a remote server, check network access, the port, `pg_hba.conf` and
+certificates. PQO supports PostgreSQL only.
 
-Для удалённого сервера должны быть настроены сеть, порт, `pg_hba.conf` и
-сертификаты. Поддерживается PostgreSQL; драйверы других СУБД не реализованы.
+## Set up history
 
-## Служебная БД
+Expand **History • Separate service database** and enter the connection details, for example
+for a database named `pqo_service`.
 
-Разверните блок «История: отдельная служебная БД» и задайте параметры,
-например БД `pqo_service`.
+- **Test service connection** checks connectivity and whether the schema exists.
+- **Create service database** creates an empty database through `postgres`. This requires access to `postgres` and `CREATEDB`. Existing databases are preserved.
+- **Prepare service schema** applies the `pqo` migrations only. It needs DDL privileges in the service database and installs no sample schemas or data.
 
-- «Проверить служебную БД» проверяет подключение и наличие схемы.
-- «Создать служебную БД» создаёт пустую БД через `postgres`: нужны `CREATEDB`
-  и доступ к административной БД. Существующая БД не заменяется.
-- «Подготовить служебную схему» применяет только миграции `pqo`, без предметных
-  схем и демонстрационных данных. Нужны DDL-права в служебной БД.
+An administrator can provision the schema in advance and grant the application read and write
+access to history. Loading schemas and making quick predictions never run migrations. If saving
+fails, the analysis stays on screen with an error. PQO never redirects history to the source.
 
-Администратор может подготовить хранилище заранее и выдать приложению права
-чтения/записи истории. Получение схем и быстрый прогноз сами миграции не запускают.
-Если служебная БД недоступна, готовый анализ остаётся на экране с сообщением об
-ошибке сохранения; история автоматически не переносится в исследуемую БД.
+## Create a test environment
 
-## Создание тестового стенда из своей БД
+After testing the connection, open **Home → Create test environment**. PQO reads the trusted
+source with `pg_dump` without forcing other connections to close. It restores the selected schemas
+into a new baseline named `<name>_base` and clones that baseline into a working database named
+`<name>`. Existing databases are never overwritten. Run standalone tests in the working database.
+Full transaction trials use fresh disposable copies of the baseline. Keep the baseline out of
+normal use.
 
-На странице «Начало» после проверки подключения доступно создание копий.
-Источник читается через `pg_dump`; его соединения не закрываются принудительно.
-На выбранном сервере создаётся новый эталон `<имя>_base`, в него восстанавливаются
-выбранные схемы, затем из эталона создаётся рабочая БД `<имя>`.
-Существующие БД не перезаписываются. Эталон не выбирается как обычное рабочее
-подключение: полные проверки создают из него собственные одноразовые БД.
+You need compatible `pg_dump` and `pg_restore` clients. PQO searches `PATH` and standard Windows
+PostgreSQL installations. You can specify the `bin` directory in advanced mode. The destination
+needs space for both databases and later trials, access to `postgres` and the `CREATEDB` privilege.
+To use another server, add its profile in Settings, enter its password and choose it as the copy
+server. PQO uses that profile's role and SSL options. Client tools receive passwords only in their
+child process environment.
 
-Нужны клиентские `pg_dump` и `pg_restore`, совместимые с версией сервера.
-Они ищутся в PATH и стандартных установках PostgreSQL в Windows. Путь к `bin`
-можно задать в расширенном режиме. На сервере назначения нужны доступ к БД
-`postgres`, право CREATEDB и место для двух копий и последующих проб.
-Для другого сервера сначала добавьте его профиль в настройках и введите пароль,
-затем выберите этот профиль в поле «Сервер копии». Используются его роль и SSL;
-пароли остаются только в памяти и окружении дочерних клиентских утилит.
+**Restore only from trusted sources.** A restore loads executable SQL objects. Objects outside the
+selected schemas are not added automatically. Missing dependencies can prevent the restore.
+Provision external extensions and server settings separately. See the PostgreSQL
+[pg_dump schema filter](https://www.postgresql.org/docs/17/app-pgdump.html).
 
-Копирование восстанавливает SQL-объекты доверенного источника. Зависимости вне
-выбранных схем автоматически не добавляются: при их отсутствии восстановление
-завершается отказом. Внешние расширения и серверные настройки также требуют
-отдельной подготовки. Поведение фильтра схем описано в
-[документации pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html).
+Cancellation stops preparation. On cancellation or failure, partially created databases stay on
+the server. The message lists their names. The local `artifacts/laboratory-preparation` log
+records names and identifiers without passwords. Remove working and baseline databases manually
+only after all dependent checks finish.
 
-Кнопка отмены останавливает подготовку. При ошибке или отмене частично созданные
-БД остаются на сервере, их имена показываются в сообщении. Локальный журнал
-`artifacts/laboratory-preparation` содержит имена и идентификаторы созданных БД
-без паролей; автоматического удаления таких БД нет. Рабочую копию и эталон
-следует удалять только после завершения связанных проверок.
+## Permissions for trials
 
-## Права для проверок
+| Operation | Requirements |
+| --- | --- |
+| Prediction | `CONNECT`, schema `USAGE` and table `SELECT` |
+| Rewrite comparison | Access to run both queries in a read-only transaction |
+| Index trial | Permission to build indexes and enough storage |
+| Replay with writes | `CREATEDB`, access to the baseline and explicit confirmation |
 
-Для прогноза нужны `CONNECT`, `USAGE` на схемы и `SELECT` на таблицы.
-Проверка переписывания выполняет запросы в read-only транзакции. Индексные пробы
-дополнительно требуют права создания индексов и места для них. Запуск DML на
-одноразовых копиях требует `CREATEDB`, доступа к эталону и явного подтверждения.
-Полный контракт приведён в [руководстве по транзакциям](transactions.md).
+See [transaction replay](transactions.md) for additional restrictions.
 
-## Переменные окружения и профили
+## Environment variables
 
-CLI использует `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`,
+CLI connections use `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`,
 `POSTGRES_PASSWORD`, `POSTGRES_CONNECT_TIMEOUT`, `POSTGRES_STATEMENT_TIMEOUT_MS`,
-`POSTGRES_SSLMODE`, `POSTGRES_SSLROOTCERT` и `PQO_ALLOWED_SCHEMAS`.
-Значения по умолчанию определены в [config.py](../src/pqo/config.py).
+`POSTGRES_SSLMODE`, `POSTGRES_SSLROOTCERT` and `PQO_ALLOWED_SCHEMAS`.
+See [config.py](../src/pqo/config.py) for defaults.
 
-У CLI со сбором данных сохраняется режим одного подключения: проверьте целевую
-БД перед командой, записывающей историю или создающей пробные объекты.
-Профили GUI не подставляются в CLI автоматически.
+Data collection commands use a single connection. Check the target before writing history
+or creating trial objects. CLI commands do not pick up desktop profiles automatically.
 
-`PQO_SETTINGS_FILE` задаёт абсолютный путь к отдельному INI для изолированных
-проверок. Без него Windows-приложение использует прежнее хранилище QSettings.
-`PQO_APP_DATA_ROOT` меняет каталог локальных журналов, но не настройки подключения.
-Пример проверки нового профиля — в [testing.md](testing.md).
+For isolated checks, set `PQO_SETTINGS_FILE` to an absolute INI path. Otherwise Windows uses
+the existing QSettings store. `PQO_APP_DATA_ROOT` changes the local log directory only.
+See [testing](testing.md) for an isolated profile example.

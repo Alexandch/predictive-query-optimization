@@ -1,603 +1,602 @@
-# Анализ и проверка транзакций
+# Analyze and test transactions
 
-Вкладка «Транзакции» разделяет локальный разбор, оценочные планы, структурные
-кандидаты и фактические проверки. Эти действия имеют разные границы: полученный
-план или ускорение SELECT сами по себе не подтверждают пользу для всей транзакции.
+The **Transactions** tab separates parsing, estimated plans, candidate generation
+and measured trials. A faster individual query can make a transaction slower if
+its new index adds enough work to writes. Use the full comparison for a decision.
 
-## Разбор, планы и параметры
-
-1. Откройте SQL-файл или вставьте один блок BEGIN … COMMIT/ROLLBACK.
-2. Выполните локальный разбор: он не подключается к БД и не запускает команды.
-3. Для `$1`, `$2`, … заполните «Параметры SQL» и примените их локально.
-4. Отдельно запросите оценочные планы и соберите общие индексные кандидаты.
-
-Поддерживаются BEGIN/START TRANSACTION с уровнями READ UNCOMMITTED,
-READ COMMITTED, REPEATABLE READ и SERIALIZABLE, режимами READ ONLY/READ WRITE
-и [NOT] DEFERRABLE. Начальные SET TRANSACTION разрешены до первой прочей
-команды. Режимы сохраняются при подстановке параметров и замене SELECT;
-их фактические значения проверяются через SHOW в каждой копии и видны в протоколе.
-Если параметры BEGIN не указаны, используются настройки лабораторного эталона,
-явно перенесённые во все копии. READ UNCOMMITTED в PostgreSQL имеет видимость
-READ COMMITTED; DEFERRABLE влияет на SERIALIZABLE READ ONLY.
-[Семантика PostgreSQL](https://www.postgresql.org/docs/17/sql-set-transaction.html).
-
-SAVEPOINT, ROLLBACK TO [SAVEPOINT] и RELEASE [SAVEPOINT] учитываются в порядке
-команд. Допускаются вложенные точки и повторные имена: откат/освобождение
-обращается к последней активной точке. Имена ограничены 63 ASCII-символами,
-кавычки сохраняют регистр. Ссылки на несуществующие/уже освобождённые точки
-отклоняются до подключения. Эти команды не получают EXPLAIN и не считаются DML.
-
-Планы получаются через EXPLAIN без ANALYZE и относятся к исходному состоянию БД:
-последующий SELECT на этом этапе не видит UPDATE из текста транзакции.
-Стоимость плана не является временем в миллисекундах.
-Получение планов использует собственный READ ONLY REPEATABLE READ снимок;
-режимы исходного блока и SAVEPOINT на источнике не исполняются.
-
-Параметры задаются отдельно для каждой команды, начиная с `$1` без пропусков,
-до `$64`; всего до 128 строк параметров. Поддерживаются integer, bigint, numeric,
-double precision, boolean, text, date, timestamp, timestamptz и uuid. NULL задаётся
-отдельным флажком, пустая строка text остаётся пустой строкой. Имена объектов
-параметризовать нельзя. Значения материализуются как типизированные литералы;
-это не серверный PREPARE и не проверка generic-плана другой сессии.
-
-Изменение SQL, параметров или подключения сбрасывает устаревшие результаты.
-Значения параметров и текст транзакции автоматически не сохраняются в обучение.
-
-## Проверка чтений на отдельной копии
-
-Пользователь указывает заранее подготовленную тестовую БД на том же сервере.
-Проба выполняет только допустимые самостоятельные SELECT; DML и изменяющие CTE
-пропускаются. Перед B создаётся индекс, сравниваются A1/B/A2, затем индекс
-откатывается и его отсутствие проверяется отдельным подключением.
-
-Можно проверить один индекс или отметить до трёх кандидатов для сравнения
-одиночных вариантов и пар. Все индексы пары должны использоваться; проверенная
-пара не выбирается вместо одиночного без дополнительного выигрыша.
-
-«Повторы SELECT» — заданные пользователем веса 1–10000, а не измеренная частота.
-Результат — взвешенная сумма медиан чтений, не время транзакции. Контроль нового
-набора SELECT проверяет уже зафиксированный вариант, не подбирает победителя
-заново. Положительный ручной контроль не исправляет неустойчивый исходный подбор.
-
-«Запись и индексы» отдельно оценивает пересечения ключей/INCLUDE с командами
-записи. Показатель `повторы × предполагаемые строки × число новых индексов`
-измеряется в «строка × индекс», а не в миллисекундах или байтах WAL. Пустое число
-строк означает неизвестность; триггеры и каскады не превращаются в нулевую цену.
-Проба самостоятельных SELECT также сохраняет собственный READ ONLY REPEATABLE
-READ протокол и не воспроизводит контекст изоляции/отката исходной транзакции.
-
-## Последовательное выполнение с записью
-
-Для измерения всей нагрузки нужен отдельный лабораторный эталон и явное
-разрешение на исполнение SQL, создание и удаление одноразовых БД. Требуются CREATEDB
-и право клонировать эталон. Источник и эталон не получают пользовательские DML.
-
-Сначала создаётся закрытая копия эталона. Из неё для каждой серии создаются
-свежие A1, B и A2. В A1/A2 выполняется исходная транзакция; в B — та же
-транзакция с выбранными 1–2 индексами. Команды выполняются один раз в исходном
-порядке, поэтому чтение видит предыдущую запись и результат ROLLBACK TO.
-Завершение COMMIT либо ROLLBACK берётся из SQL; END/ABORT нормализуются к ним.
-После завершения сверяются данные; для ROLLBACK они обязаны совпасть с начальным состоянием.
-Две серии требуют закрытого снимка и шести рабочих копий.
-
-Проверяются одинаковые начальные состояния, каждый результат SELECT/RETURNING,
-число затронутых строк и итоговые данные всех разрешённых таблиц. ORDER BY
-сравнивается как последовательность, остальные результаты — как мультимножества
-с сохранением NULL, типов и дубликатов. Это проверка конкретного состояния БД,
-не доказательство для всех возможных данных.
-
-Время от BEGIN до COMMIT/ROLLBACK включает выполнение, получение результатов и контрольные
-операции. Клонирование, полные снимки таблиц и построение индексов учитываются
-отдельно. Одинаковые данные не означают одинаковый физический кэш или конкуренцию.
-
-Текущий режим измеряет клиентское время всей транзакции и команд, размер и время
-построения пробных индексов. Размер индекса — дисковое пространство, не расход ОЗУ.
-Буферы, temp I/O, WAL, память операторов и метрики локального серверного процесса
-доступны в разделе «Ресурсы транзакции». Там же отображаются вызовы и время
-поддерживаемых триггеров аудита. Сравнение сохраняет заданный уровень изоляции.
-
-## Две параллельные сессии
-
-В разделе «Параллельные сессии» задаются два самостоятельных блока BEGIN …
-COMMIT/ROLLBACK и расписание их шагов. Уровень изоляции каждой сессии сохраняется
-из её SQL. Кнопка «Пример university» загружает один из четырёх сценариев из
-[university-concurrency.json](../examples/transactions/university-concurrency.json):
-ожидание записи, взаимоблокировка, повторное чтение и конфликт SERIALIZABLE.
-Примеры рассчитаны на `pqo_university_unseen`, схему `university` и отдельный
-лабораторный эталон. Свои SQL-файлы можно загрузить в A и B; текущая транзакция
-переносится в A отдельной кнопкой.
-
-Расписание не является SQL. Номера относятся к командам между BEGIN и завершением
-блока, включая SAVEPOINT/ROLLBACK TO/RELEASE и начальный SET TRANSACTION:
-
-- `A 1` — выполнить команду №1 сессии A и дождаться результата;
-- `B 2 &` — запустить команду №2 B в фоне, разрешив дальнейшие шаги A;
-- `WAIT B LOCK` — дождаться наблюдаемой PostgreSQL блокировки B сессией A;
-- `WAIT B` — дождаться завершения фонового шага;
-- `A END` — выполнить COMMIT либо ROLLBACK, указанный в конце SQL A.
-
-Порядок команд внутри каждой сессии нельзя менять, пропускать или повторять.
-После фонового шага нужен WAIT перед следующей командой той же сессии; END
-обязателен для обеих сессий. Поддерживается до 100 шагов расписания и по 20 команд
-в каждой сессии. SQL проходит тот же закрытый AST/каталожный контракт, что и
-последовательные прогоны. Сначала проверяются каталоги эталона, затем создаются
-закрытый исходный снимок и одна общая рабочая копия. A и B подключаются только
-к ней. Исходная БД и эталон не исполняют пользовательские команды.
-
-Третье подключение наблюдает `pg_stat_activity` и `pg_blocking_pids` только для
-двух собственных сессий. На экране показываются блокирующая сессия, шаг,
-тип ожидания и точки наблюдения. Этот интервал не является точной суммой
-времени ожидания: короткие блокировки могут не попасть в выборку. Условие
-WAIT … LOCK требует фактического наблюдения; если фоновая команда уже закончилась,
-сценарий останавливается с объяснением.
-
-SQLSTATE `40P01`, `40001`, `55P03` и `57014` отображаются как конфликты/отмена
-команды. Ошибочная транзакция откатывается, её последующие команды пропускаются,
-а вторая сессия может завершиться. Ошибка не превращается в успешный COMMIT;
-автоматических повторов нет. Для других ошибок выводится статус ошибки сценария.
-[Конфликты PostgreSQL](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
-
-Отдельно фиксируются результаты SELECT/RETURNING, фактические режимы и завершение
-каждой сессии, снимки итоговых таблиц и последовательностей. Сохраняются хеши,
-а не исходный SQL или строки. JSON экспортируется только по кнопке. Для сравнения
-повторного чтения смотрите хеши A/1 и A/2; изменённые данные после COMMIT другой
-сессии видны по-разному в зависимости от уровня изоляции.
-
-Лимит команды задаётся от 500 до 10000 мс, общий бюджет — 120 с. Отмена прерывает
-только собственные подключения. Они закрываются до удаления копии; имя, OID и
-владелец проверяются, FORCE и завершение чужих backend не используются.
-Время сессии включает паузы, заданные расписанием: это диагностика одного
-взаимодействия двух сессий, а не нагрузочный тест. Здесь не доказывается
-эквивалентность двух уровней изоляции и не рекомендуется автоматически понижать
-уровень. Последовательное сравнение индексов/переписывания остаётся отдельным режимом.
-
-## Нагрузочный прогон
-
-В разделе «Нагрузка» используется текущая транзакция со связанными параметрами.
-От 2 до 12 клиентов одновременно начинают выполнение на общей одноразовой
-копии. Каждый клиент последовательно выполняет заданное число транзакций,
-всего до 120 попыток на вариант. Можно сравнить исходную изоляцию с любым
-другим уровнем. Каждый вариант стартует на свежей копии исходного состояния.
-
-Отчёт показывает количество COMMIT, ROLLBACK и ошибок PostgreSQL, число
-завершённых транзакций в секунду и p50/p95 клиентской задержки от BEGIN до
-завершения. Повтор после конфликта автоматически не запускается. Для обоих
-вариантов сверяются начальные состояния таблиц и последовательностей,
-фиксируются итоговые состояния. Различия в итоговых данных и ошибках важны
-при оценке уровня изоляции вместе с задержкой. Прогон не меняет исходный SQL.
-
-На попытку действуют тайм-аут команды и лимит ожидания блокировки 1 с,
-на весь прогон — бюджет 120 с. Отчёт можно сохранить в JSON без текста SQL и
-результатов строк. После завершения или отмены проверяется удаление копий.
-
-Для проверки на `pqo_insert_source` используйте
-[retail-concurrent-load.sql](../examples/transactions/retail-concurrent-load.sql)
-и отдельный эталон `pqo_insert_index_lab`. Например, запустите четырёх
-клиентов по четыре попытки и сравните READ COMMITTED с SERIALIZABLE.
-
-## Ресурсы транзакции
-
-Раздел «Ресурсы транзакции» выполняет обычный контрольный прогон и отдельный
-инструментированный прогон на разных свежих копиях одного закрытого снимка.
-Доступны исходная транзакция и сравнение с индексами, вариантом SQL
-либо обоими изменениями. Для одного варианта создаются три БД, для сравнения —
-до пяти. Команда записи исполняется один раз в каждой своей копии; EXPLAIN
-не вставляется в уже выполненную пользовательскую транзакцию.
-
-В обычных прогонах сохраняются все проверки SELECT/RETURNING, числа изменённых
-строк, итоговых таблиц и последовательностей. При несовпадении обычных вариантов
-сравнение ресурсов останавливается до инструментирования. В отдельной копии
-каждая допустимая SELECT/INSERT/UPDATE/DELETE выполняется через
-`EXPLAIN (ANALYZE, BUFFERS, WAL, TIMING OFF, SUMMARY ON, FORMAT JSON)`.
-При наличии допущенного пользовательского триггера включается `TIMING ON`
-для сбора времени его вызовов. SAVEPOINT и остальные управляющие команды
-выполняются как написано.
-Сохраняются BEGIN/SET TRANSACTION и COMMIT/ROLLBACK. Профиль сверяется со своим
-контролем по начальному/итоговому состоянию и последовательностям, режимам и
-числу выходных строк SELECT/RETURNING.
-
-EXPLAIN не возвращает сами значения результата. Поэтому у профиля нет отметки
-полной эквивалентности значений SELECT/RETURNING; они проверены между обычными
-вариантами. Для DML без RETURNING отдельно не выводится вымышленное число
-изменённых строк из корневого Actual Rows. Полные JSON-планы с условиями и
-литералами автоматически не сохраняются: остаются только выбранные счётчики.
-
-Показатели имеют разные границы:
-
-- shared/local hit, read, dirtied и written — операции с буферами, а не число
-  уникальных страниц и не гарантированное чтение физического диска;
-- temp read/write — объём операций с временными блоками, пересчитанный через
-  фактический `block_size`, а не размер уникальных временных файлов;
-- WAL records, FPI и bytes — счётчики исполняемых планов. COMMIT, построение
-  индексов, контрольные чтения и работа других подключений в эти суммы не входят;
-- память — максимум одного сообщившего статистику оператора сортировки или
-  хеширования. Это не суммарная память всех одновременно работающих операторов,
-  не память backend и не пиковая ОЗУ всей транзакции;
-- время EXPLAIN включает инструментирование и не подменяет обычные клиентские
-  замеры или вывод об устойчивом ускорении.
-
-Для прямого локального TCP-соединения приложение проверяет принадлежность
-серверного процесса подключению. В обычном контрольном прогоне от BEGIN до
-COMMIT/ROLLBACK собираются пользовательское и системное CPU этого процесса
-и RSS с интервалом около 10 мс. RSS включает резидентные общие страницы,
-а кратковременные пики между выборками могут остаться незамеченными. Для
-удалённого PostgreSQL, отдельного контейнера или недоступного процесса поля
-CPU/RSS отсутствуют. Счётчики планов доступны независимо от них.
-
-Счётчики берутся только из корня каждого плана: его дети уже включены в значения.
-Складываются корни разных команд, включая работу, впоследствии отменённую через
-ROLLBACK TO. Для памяти используется максимум, без сложения. Отсутствующее поле
-показывается как «—», а не ноль.
-[Описание EXPLAIN PostgreSQL](https://www.postgresql.org/docs/17/sql-explain.html),
-[сортировки и хеширование](https://www.postgresql.org/docs/17/using-explain.html).
-
-`work_mem` одинаков в обычных и инструментированных копиях. Значение «Из эталона»
-считывает его фактическую настройку; можно явно задать 64–65536 КиБ для диагностики.
-Настройка не применяется к исходной БД или эталону. Профиль выполняется с UTC,
-ISO, jit=off и parallel=0; контрольные снимки прогревают страницы. Это одиночная
-диагностика поддерживаемого SQL, а не нагрузочный или конкурентный замер.
-Профили не добавляются в обучение и не меняют решение обычного сравнения.
-
-Пример: [retail-resource-profile.sql](../examples/transactions/retail-resource-profile.sql)
-для `pqo_insert_source`, схема `retail`, с отдельным эталоном. SELECT 6 предлагает
-OR → IN; для индексов подходит `incoming(warehouse_id) INCLUDE(quantity)`.
-При work_mem 64 КиБ последняя сортировка выходит на диск; при большем значении
-можно увидеть использование памяти оператора. Для проверки полного отката
-замените завершающий COMMIT на ROLLBACK.
-
-## Поддерживаемый контракт выполнения
-
-| Ограничение | Значение |
+| Question | Where to start |
 | --- | --- |
-| SQL | BEGIN/START TRANSACTION … COMMIT/ROLLBACK, до 20 команд, до 50000 символов |
-| Состав | SELECT и INSERT/UPDATE/DELETE либо явно заданная READ ONLY транзакция с SELECT |
-| Таблицы | SELECT: до 8 прямых источников; запись: одна цель, INSERT SELECT до 8 источников, UPDATE FROM/DELETE USING до 7; явная разрешённая схема у каждой таблицы |
-| Запись | INSERT VALUES до 100 строк, DEFAULT VALUES, прямой SELECT; явный/неявный список столбцов; UPDATE/DELETE с WHERE, включая FROM/USING |
-| Конфликты INSERT | DO NOTHING, DO UPDATE SET … [WHERE …]; простые столбцы либо ON CONSTRAINT немедленного PK/UNIQUE |
-| Каталоги | 1–8 постоянных heap-таблиц с PK и поддерживаемыми встроенными типами |
-| Размер | эталон до 256 МиБ; снимок до 2 млн строк и 256 МиБ |
-| Результат команды | до 10000 строк и 8 МиБ контрольного представления |
-| Проверка | 1–3 серии; общий бюджет 300 с, statement до 30 с, lock timeout 1 с |
-| Новые индексы | до двух, суммарно до 64 МиБ |
+| What will PostgreSQL plan without running the statements? | [Parsing and plans](#parsing-plans-and-parameters) |
+| Could the same index help several reads? | [Read trials](#test-reads-on-a-separate-copy) |
+| Do writes, results and final data still agree? | [Replay](#replay-a-transaction-with-writes) · [Supported SQL](#supported-execution-contract) |
+| Which session blocks another? | [Concurrent sessions](#two-concurrent-sessions) · [Load testing](#load-testing) |
+| Where does the work go? | [Transaction resources](#transaction-resources) |
+| Should I use an index, a rewrite or both? | [Overall comparison](#compare-indexes-and-rewrites-together) |
 
-SELECT поддерживает INNER JOIN и LEFT [OUTER] JOIN с явным ON: равенство
-столбцов новой таблицы и одного из предыдущих источников. Составные ключи
-задаются через AND; все их условия сохраняются. В ON столбцы указываются
-через имя источника или псевдоним. Допускаются цепочки и self JOIN с разными
-псевдонимами, фильтрация, группировка и разрешённые агрегаты. Результаты JOIN
-сверяются с сохранением дубликатов и NULL; SELECT видит предшествующие DML.
+## Parsing, plans and parameters
 
-CROSS/RIGHT/FULL/NATURAL JOIN, JOIN … USING, соединения по неравенству, LATERAL,
-Рекурсивные/изменяющие CTE и произвольные подзапросы пока не исполняются. Также исключены неизвестные функции,
-недетерминированные выражения, OVERRIDING, MERGE, SELECT INTO,
-блокировки строк, произвольный SET/SET SESSION, SNAPSHOT, CHAIN и подготовленные
-транзакции. READ ONLY с DML отклоняется; ROLLBACK не превращается в COMMIT.
+1. Open a SQL file or paste one `BEGIN … COMMIT` or `BEGIN … ROLLBACK` block.
+2. Click **Parse transaction**. This runs locally without connecting to a database or executing statements.
+3. For `$1`, `$2` and other placeholders, enter values under **SQL parameters** and apply them locally.
+4. Click **Get estimated plans**, then **Find shared indexes without creating them**.
 
-UPDATE … FROM и DELETE … USING допускают до семи прямых источников, в том числе
-self JOIN с разными псевдонимами, списки через запятую и INNER/LEFT JOIN.
-ON связывает новый источник с предыдущими равенствами столбцов через AND;
-WHERE должен обязательными равенствами связывать все источники с целью.
-Изменяется только целевая таблица. Источники участвуют в подборе индексных
-кандидатов, но не получают вымышленную нагрузку записи.
+### Transaction modes and savepoints
 
-Для UPDATE приложение по каталогам доказывает не более одного сочетания
-источников на целевую строку: каждый источник должен быть связан по полному
-немедленному PRIMARY KEY/UNIQUE с уже определёнными источниками/целью либо
-константами. Составные ключи учитываются целиком; INCLUDE не входит в уникальный
-ключ. OR, вычисления над ключом, отложенная уникальность и циклические равенства
-не доказывают однозначность. Условия LEFT ON могут ограничить только свой
-правый источник. Если доказательства нет, проба отклоняется до создания копий,
-даже когда текущие данные случайно не содержат повторов. Приложение не добавляет
-DISTINCT/LIMIT и не выбирает произвольную строку за пользователя.
+Both `BEGIN` and `START TRANSACTION` support `READ UNCOMMITTED`, `READ COMMITTED`,
+`REPEATABLE READ` and `SERIALIZABLE`, as well as `READ ONLY`, `READ WRITE` and
+`[NOT] DEFERRABLE`. Initial `SET TRANSACTION` statements must precede all other
+statements. Binding parameters and replacing a query preserve these modes. Each
+copy verifies the effective values with `SHOW` and includes them in the report.
+Unspecified settings come from the reference database and are transferred to each copy.
+PostgreSQL gives `READ UNCOMMITTED` the same visibility as `READ COMMITTED`.
+`DEFERRABLE` affects `SERIALIZABLE READ ONLY`. See
+[PostgreSQL transaction modes](https://www.postgresql.org/docs/17/sql-set-transaction.html).
 
-DELETE допускает несколько совпадений источника, когда RETURNING отсутствует
-либо использует только удаляемую строку. Для RETURNING столбцов источников
-требуется то же доказательство однозначности. В PostgreSQL обычная
-`RETURNING *` включает столбцы FROM/USING; для одной цели задайте `RETURNING target.*`.
-Результаты RETURNING сравниваются как мультимножества, итоговые данные и
-последовательности сверяются после выполнения всей транзакции. Сохраняются
-уровень изоляции, порядок команд, DEFAULT, SAVEPOINT и замена отдельного SELECT.
+`SAVEPOINT`, `ROLLBACK TO [SAVEPOINT]` and `RELEASE [SAVEPOINT]` keep their positions.
+Nested and repeated names are allowed. Rollback and release target the latest active
+savepoint with that name. Names allow up to 63 ASCII characters. Quoting preserves
+case. The parser rejects missing or released references before connecting. These
+control statements receive no `EXPLAIN` and do not count as DML.
 
-Примеры: [university-joined-writes.sql](../examples/transactions/university-joined-writes.sql)
-и [retail-joined-dml-savepoints.sql](../examples/transactions/retail-joined-dml-savepoints.sql).
+### What the plan sees
 
-Поддерживаются константные DEFAULT, INSERT с пропущенными значениями/столбцами,
-DEFAULT VALUES и отдельные присваивания UPDATE … SET column = DEFAULT.
-Аудит проверяет только вызываемые DEFAULT: неиспользуемый `DEFAULT now()` или
-пользовательская функция в схеме не блокируют обычный UPDATE с явным значением.
-Вызываемые функции времени, случайности и пользовательские функции отклоняются
-до создания копий; приложение не заменяет их константами для искусственного совпадения.
+`EXPLAIN` without `ANALYZE` uses the initial database state. A later `SELECT` cannot
+see an earlier `UPDATE` in the text at this stage. Costs use PostgreSQL planner units,
+not milliseconds. Planning uses its own `READ ONLY REPEATABLE READ` snapshot.
+It does not execute the block's transaction modes or savepoints on the source.
 
-INSERT SELECT поддерживает прямую выборку, INNER/LEFT JOIN, фильтры, выражения
-из разрешённого набора, DISTINCT, группировку/агрегаты, ORDER BY и LIMIT с ORDER BY.
-SELECT может читать саму целевую таблицу; последовательное выполнение сохраняет
-серверный снимок команды и видимость предыдущих DML. Допускается выборка констант
-без FROM. Нерекурсивные SELECT CTE и предикатные подзапросы допускаются;
-скалярные подзапросы, UNION и LATERAL остаются исключены.
+### Bind parameters
 
-### Нерекурсивные CTE
+Number parameters per statement starting at `$1` without gaps, through `$64`.
+The transaction can contain up to 128 parameter rows. Supported types are `integer`,
+`bigint`, `numeric`, `double precision`, `boolean`, `text`, `date`, `timestamp`,
+`timestamptz` and `uuid`. Select `NULL` explicitly. An empty text value stays empty.
+Object names cannot be parameters. PQO renders typed literals locally. It neither
+issues a server-side `PREPARE` nor tests another session's generic plan.
 
-Поддерживается верхний `WITH … AS (SELECT …)` перед SELECT, INSERT, UPDATE и
-DELETE: до 8 определений и 64 ссылок на источники в команде, с цепочками и
-повторным использованием. Тело CTE использует тот же закрытый набор выражений
-и прямых INNER/LEFT JOIN; допускаются фильтры, агрегаты, GROUP BY, DISTINCT и
-ORDER BY/LIMIT. Вычислениям нужно задать выходные имена через AS либо полный
-список имён CTE. Звёздочки раскрываются по каталогам с сохранением порядка.
+Editing SQL, parameters or the connection clears stale results. PQO does not
+automatically save transaction text or parameter values for training.
 
-CTE видит только предыдущие определения. Имена физических таблиц требуют
-разрешённой схемы; CTE не может быть целью записи. Рекурсия, ссылки вперёд,
-вложенный WITH, изменяющие тела, оконные функции и произвольные подзапросы
-не входят в контракт. MATERIALIZED/NOT MATERIALIZED сохраняются в исполняемом
-SQL; приложение не подменяет исходный запрос развёрнутой копией.
+## Test reads on a separate copy
 
-При UPDATE FROM и RETURNING источников уникальный ключ CTE доказывается только
-для проекции полного немедленного ключа одного источника, с фильтрацией и
-переименованием столбцов. JOIN/группировка не получают вымышленной уникальности;
-глобальный агрегат без GROUP BY и SELECT без FROM имеют не более одной строки.
-CTE с утраченным ключом отклоняется до копирования, когда нужна однозначность.
+Choose a previously prepared test database on the same server. This trial executes
+only eligible standalone reads, skipping DML and data-modifying CTEs. It compares
+baseline A1, indexed phase B and baseline A2. The index is built before B and rolled
+back before the final baseline. An independent connection checks that it is gone.
 
-Внешние условия могут сформировать индексный кандидат только по точной
-проекции одного физического источника без барьера материализации/LIMIT/DISTINCT.
-Остальные фильтры остаются в своей области; CTE не предлагается как таблица
-для CREATE INDEX. Для повторного использования доступен проверяемый вариант
-NOT MATERIALIZED, кроме CTE с LIMIT. Его результат и эффект проверяются внутри
-всей транзакции, в том числе при общем сравнении четырёх вариантов.
+Check one index or mark up to three candidates to compare singles and pairs.
+Both indexes in a pair must be used. A pair must offer an additional benefit to
+displace a single index.
 
-Примеры: [university-cte-transactions.sql](../examples/transactions/university-cte-transactions.sql)
-и [retail-cte-savepoints.sql](../examples/transactions/retail-cte-savepoints.sql).
+Read repetition counts are user-defined weights from 1 to 10,000. The score is a
+weighted sum of read medians. To test generalization, use a fresh set of reads.
+That test keeps the chosen variant fixed. A good manual result cannot rescue an
+unstable initial selection.
 
-### Предикатные подзапросы
+The write impact view checks overlap between keys or `INCLUDE` columns and writes.
+It reports `repetitions × estimated rows × new indexes` in row-index units.
+This is neither latency nor WAL volume. An empty row estimate means unknown.
+Triggers and cascades cannot be assumed free. Standalone reads use their own
+`READ ONLY REPEATABLE READ` protocol without the original transaction's isolation
+and rollback context.
 
-В WHERE/HAVING поддерживаются EXISTS, NOT EXISTS, IN и NOT IN с SELECT,
-включая корреляцию с внешним SELECT/UPDATE/DELETE, предыдущие CTE, цепочки
-INNER/LEFT JOIN и разрешённые агрегаты. До 16 подзапросов на команду,
-трёх уровней вложенности и 64 ссылок на источники; у каждого SELECT до восьми
-прямых источников. IN сравнивает одно значение с одним выходным столбцом.
-В EXISTS допускается LIMIT без ORDER BY, включая LIMIT 0.
+## Replay a transaction with writes
 
-Колонки разрешаются по каталогам в собственной области видимости: локальный
-псевдоним скрывает внешний, а CTE не видит псевдонимы основной команды.
-Вложенный агрегат не доказывает уникальность строк внешнего CTE. Индексные
-кандидаты строятся по условиям внутренних источников, без смешивания псевдонимов.
-NOT IN исполняется без замены: NULL внутри набора влияет на его результат.
-[Логика подзапросов PostgreSQL](https://www.postgresql.org/docs/17/functions-subquery.html).
+Use a separate laboratory reference database. Explicitly authorize SQL execution
+and creation and removal of disposable databases. The role needs `CREATEDB` and the
+right to clone the reference. User DML never runs against the source or reference.
 
-Автоматически проверяются положительный IN в фильтре и фильтрующий INNER JOIN
-с DISTINCT, заменяемые на EXISTS. Это кандидаты: результаты каждого SELECT и
-RETURNING, итоговые таблицы и последовательности сверяются полным прогоном.
-Сохраняются порядок DML, точки сохранения, уровень изоляции и завершение блока.
-Подзапросы в проекции, SET, RETURNING и ON CONFLICT, сравнения кортежей,
-скалярные подзапросы и произвольные FROM-подвыборки пока отклоняются.
+First, PQO seals a copy of the reference. Each series starts three new databases
+from that snapshot.
 
-Пример: [retail-predicate-savepoints.sql](../examples/transactions/retail-predicate-savepoints.sql),
-БД `pqo_insert_source`, схема `retail`. Для SELECT 8 доступен JOIN → EXISTS,
-для SELECT 9 — IN → EXISTS. Используйте отдельный лабораторный эталон.
-Для `pqo_university_unseen` и схемы `university`:
-[university-predicate-transactions.sql](../examples/transactions/university-predicate-transactions.sql),
-замены доступны для SELECT 7 и 8.
+| Phase | Execution |
+| --- | --- |
+| A1 | Original transaction |
+| B | Same transaction with one or two selected indexes |
+| A2 | Original transaction again to check timing drift |
 
-Проекция сопоставляется со столбцами цели по позиции. Звёздочки `*` и `alias.*`
-раскрываются по каталогам, без выполнения выборки; неизвестные источники и
-неверное число столбцов отклоняются до копирования. Пропущенные столбцы вызывают
-DEFAULT, явный NULL остаётся NULL. Возможные DEFAULT проверяются и для пустой выборки:
-ложный WHERE не служит разрешением на произвольную функцию.
+Each statement runs once in its original position. Reads see earlier writes and
+the effects of `ROLLBACK TO`. The final `COMMIT` or `ROLLBACK` comes from the SQL.
+`END` and `ABORT` normalize to those commands. After a full rollback, table data
+must match the initial state. Two series need the sealed snapshot and six working copies.
 
-Порядок источника не изменяется приложением. Без однозначного ORDER BY план
-может привязать автоматические ID к другим строкам; в таком случае даже одинаковые
-бизнес-проекции и расход последовательности не заменяют совпадение всех итоговых
-данных. Такая проба не даёт положительной рекомендации. Это проверка конкретных
-прогонов, не гарантия стабильности неупорядоченной выборки при всех будущих планах.
-[Порядок строк PostgreSQL](https://www.postgresql.org/docs/17/queries-order.html).
-Лимит 10000 изменённых/возвращённых строк проверяется после команды на одноразовой
-копии; исходный SELECT не обрезается добавленным LIMIT. При превышении проба
-останавливается с удалением своих копий. Индекс может проверяться на таблице-источнике;
-само её чтение не считается записью в неё.
+The comparison checks identical starting states, every `SELECT` and `RETURNING`
+result, affected row counts and final data in every allowed table. Outputs with
+`ORDER BY` are compared as sequences. Other outputs are multisets retaining nulls,
+types and duplicates. Equivalence is specific to the tested data.
 
-INSERT поддерживает ON CONFLICT DO NOTHING и DO UPDATE с отдельными присваиваниями,
-ссылками на целевую таблицу/её псевдоним и EXCLUDED, необязательным WHERE и RETURNING.
-Цель — 1–8 простых столбцов или ON CONSTRAINT существующего немедленного PRIMARY KEY/UNIQUE;
-DO NOTHING также допускается без цели. Подходящий полный уникальный индекс проверяется
-по каталогам до создания копий; INCLUDE не считается частью уникального ключа.
-Составные ключи, обычные nullable UNIQUE и NULLS NOT DISTINCT сохраняют серверную семантику.
-Частичные/вычисляемые цели, особые opclass/collation, отложенные арбитры и кортежи SET
-пока не исполняются. Встроенные триггеры отложенной уникальности также остаются вне
-контракта схемы. Две конфликтующие строки одного VALUES не разделяются на отдельные
-команды ради обхода ошибки PostgreSQL: проба останавливается, копии удаляются.
+Client elapsed time from `BEGIN` through `COMMIT` or `ROLLBACK` includes execution,
+fetching results and control operations. Cloning, full table snapshots and index
+builds are measured separately. Identical data does not ensure identical caches
+or concurrent activity.
 
-DEFAULT проверяется и для предлагаемой строки, и для ветви DO UPDATE. Даже если
-конфликт приводит к пропуску или WHERE сейчас ложен, произвольная функция DEFAULT
-не получает разрешения на запуск. RETURNING содержит только действительно вставленные
-или обновлённые строки; отсутствие строки при DO NOTHING/ложном WHERE не считается
-ошибкой. [Правила INSERT PostgreSQL](https://www.postgresql.org/docs/17/sql-insert.html).
-Структурный список индексов отмечает возможное изменение ключей/INCLUDE в DO UPDATE;
-цена ветвей заранее не подменяется нулём. Измерение всей команды входит в общий
-результат нагрузки, отдельной статистики числа вставок и обновлений приложение не выводит.
+The report includes transaction and per-statement times, build time and disk usage
+of trial indexes. For buffer counts, temporary I/O, WAL, operator memory, local
+process metrics and calls and timings of supported audit triggers, open
+**Transaction resources**. The comparison preserves the specified isolation level.
 
-Поддерживаются serial и GENERATED ALWAYS/BY DEFAULT AS IDENTITY с собственными
-целочисленными последовательностями: CACHE 1, NO CYCLE, до 32 на проверяемые таблицы.
-Общие/внешние/непринадлежащие столбцу последовательности, прямые nextval/setval
-в пользовательском SQL и другие настройки кэша пока исключены. ALWAYS не
-подменяется BY DEFAULT; ошибки явной вставки завершают пробу без рекомендации.
+## Two concurrent sessions
 
-Помимо строк отдельно сверяются конфигурация, last_value и is_called каждой
-последовательности до и после выполнения. Отчёт хранит контрольные хеши, а не
-сами выданные номера. ROLLBACK и ROLLBACK TO возвращают строки, но не отменяют
-nextval: это ожидаемое поведение, поэтому начальные и конечные номера не обязаны
-быть равны. Конечные состояния обязаны совпасть между A1/B/A2. Номера эталона
-не сбрасываются и не расходуются; каждая фаза получает последовательности из
-одного закрытого снимка. [Последовательности PostgreSQL](https://www.postgresql.org/docs/17/functions-sequence.html).
+In **Concurrent sessions**, supply independent transaction blocks for A and B
+and a schedule. Each session keeps its SQL isolation level. Choose a
+[university example](../examples/transactions/university-concurrency.json) for a
+write wait, deadlock, repeated read or `SERIALIZABLE` conflict. These use
+`pqo_university_unseen`, the `university` schema and a separate laboratory reference.
+You can also load SQL files into A and B or send the current transaction to A.
 
-В проверяемых схемах исключены генерируемые столбцы, пользовательские типы/collation, секции/наследование,
-правила, CHECK/исключения, каскадные/внешние
-FK и нестандартные индексы. Допускаются обычные PK/UNIQUE и внутренние FK
-NO ACTION/RESTRICT. Расширения кроме plpgsql, event triggers и подписки блокируют
-режим. Полные проверки заданы в [transaction_replay_guard.py](../src/pqo/transaction_replay_guard.py).
-Это ограниченный исполнитель для доверенной тестовой БД, не SQL-песочница.
+The schedule uses its own syntax. Numbers count statements between the opening
+and closing commands, including initial `SET TRANSACTION`, savepoints, rollback
+to a savepoint and release.
 
-Из пользовательских триггеров поддерживается PL/pgSQL `AFTER INSERT`,
-`AFTER UPDATE` или `AFTER DELETE` для одной операции и одной строки.
-Тело содержит одну вставку в другую проверяемую таблицу и `RETURN NULL`.
-Столбцы записи задаются явно, значения берутся из `OLD`/`NEW` или из простых
-строковых констант. Целевая таблица аудита входит в снимки состояния.
-Условия `WHEN`, цепочки пользовательских триггеров и `SECURITY DEFINER`
-отклоняются.
+| Schedule step | Action |
+| --- | --- |
+| `A 1` | Run statement 1 of A and wait for its result. |
+| `B 2 &` | Start statement 2 of B in the background so A can proceed. |
+| `WAIT B LOCK` | Wait until PostgreSQL shows that A is blocking B. |
+| `WAIT B` | Wait for B's background step to finish. |
+| `A END` | Issue the final `COMMIT` or `ROLLBACK` from A's SQL. |
 
-### Политики строк и процедуры
+Keep each session's statements in order, without skipping or repeating them. After a
+background step, use `WAIT` before the next statement in that session. Include `END`
+for both sessions. Limits are 100 schedule steps and 20 statements per session.
+The same AST and catalog checks apply as in sequential replay. After validating
+the reference catalogs, PQO creates a sealed snapshot and one shared working copy.
+Only that copy receives user statements.
 
-Для таблиц с RLS укажите `SET LOCAL ROLE имя_роли` один раз после начальных
-`SET TRANSACTION`. На лабораторном сервере эта роль должна иметь обычные права
-на нужные схемы и таблицы. При переносе стенда приложением права роли на таблицы
-назначаются отдельно. `SUPERUSER`, `BYPASSRLS` и роль, для которой политика
-фактически обходится, отклоняются. Лабораторная учётная запись должна иметь
-право переключиться на роль и видеть все строки для начальной и итоговой сверки.
-Допускаются сравнения столбцов с константами и `CURRENT_USER`. Политики с
-подзапросами и пользовательскими функциями отклоняются. Обычные пробы отдельных
-SELECT с `SET LOCAL ROLE` недоступны. Используйте фактическую проверку всей
-транзакции вместе с ролью.
+A third connection samples `pg_stat_activity` and `pg_blocking_pids` for just the
+two managed sessions. The view shows the blocking session, step, wait type and
+observation points. The sampled interval may miss brief waits. `WAIT … LOCK`
+requires an observed block. If the background statement has already finished,
+the scenario stops and explains why.
 
-`CALL схема.процедура()` выполняется для единственной SQL-процедуры без
-аргументов, `SECURITY DEFINER` и локальных настроек. Тело `BEGIN ATOMIC`
-содержит одну допустимую запись в проверяемую таблицу. Для UPDATE/DELETE
-нужен фильтр по всем столбцам первичного ключа. Данные сверяются до и после
-прогона. `EXPLAIN` для `CALL` не запрашивается, поэтому его запись учитывается
-в клиентском времени и общем состоянии, а счётчики плана остаются пустыми.
+SQLSTATE `40P01`, `40001`, `55P03` and `57014` indicate a conflict or statement
+cancellation. PQO rolls back the failed transaction and skips its remaining steps.
+The other session can finish. Failed commits stay failed and there are no automatic
+retries. Other errors fail the scenario. See
+[PostgreSQL serialization failures](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
 
-Отдельный пример с serial/identity, DEFAULT, SAVEPOINT и заменой SELECT:
-[retail-defaults-savepoints.sql](../examples/transactions/retail-defaults-savepoints.sql).
-Стенд создаётся командой `.venv\Scripts\python.exe -m pqo.unseen_database create-defaults`:
-источник `pqo_defaults_source`, схема `retail`, лабораторный эталон
-`pqo_defaults_index_lab`, 60000 исходных заказов. Существующие БД не перезаписываются.
-В профиле укажите источник; в параметрах последовательной пробы — отдельный эталон.
+The report tracks `SELECT` and `RETURNING`, actual modes, each session's outcome,
+final table snapshots and sequence states. It stores hashes in place of SQL or raw
+rows. Use the export button to save JSON. Compare A/1 and A/2 hashes for repeated
+reads. The isolation level determines whether another session's committed changes
+are visible.
 
-Для UPSERT есть [retail-upsert-savepoints.sql](../examples/transactions/retail-upsert-savepoints.sql).
-Команда `python -m pqo.unseen_database create-upsert` создаёт новые
-`pqo_upsert_source`/`pqo_upsert_index_lab`, схему `retail` и 30000 остатков.
-Пример включает вставку, пропуск дубликата, увеличение остатка, ложный WHERE,
-откат обновления через SAVEPOINT и переписываемый SELECT. При конфликтах номера
-последовательностей также могут расходоваться — это учитывается при сравнении фаз.
+Set the per-statement timeout between 500 and 10,000 ms. The total budget is
+120 seconds. Cancellation interrupts only managed connections. PQO closes them
+before verifying name, OID and owner and dropping the copy. It never uses `FORCE`
+or terminates unrelated backends.
 
-Для INSERT SELECT есть [retail-insert-select-savepoints.sql](../examples/transactions/retail-insert-select-savepoints.sql).
-`python -m pqo.unseen_database create-insert-select` создаёт отдельные
-`pqo_insert_source`/`pqo_insert_index_lab`, схему `retail`, 50000 входных строк
-и одну исходную строку назначения. Пример изменяет источник, вставляет/обновляет
-1000 позиций из JOIN, откатывает пробное массовое обновление и проверяет SELECT.
-Подбираемый индекс на `retail.incoming(warehouse_id)` относится к чтению источника,
-а не только к чтению таблицы назначения. Существующие стенды не перезаписываются.
+Session times include scheduled pauses. Use this mode to diagnose a specific
+interaction. It cannot establish that isolation levels are equivalent or recommend
+lowering isolation. Measure index and rewrite effects separately in sequential replay.
 
-Проба выполняет одну пользовательскую сессию за раз. Она подтверждает режим
-изоляции этого прогона, но не моделирует произвольную конкурентную нагрузку,
-блокировки других сессий или устойчивость приложения к write skew.
-SQLSTATE 40001/40P01 останавливает проверку без автоматического повтора и
-положительной рекомендации. SQL-ошибки не перехватываются пользовательским
-SAVEPOINT автоматически: клиентские ветви обработки ошибок не воспроизводятся.
+## Load testing
 
-## Итог для всей нагрузки
+Run the current transaction with bound parameters. Between 2 and 12 clients start
+together on one disposable copy. Each executes the requested number of transactions
+in sequence, up to 120 total attempts per variant. Compare the original isolation
+level with another level. Each variant starts on a fresh copy of the same initial state.
 
-По умолчанию нужны две полные серии. В каждой серии общий выигрыш должен
-достигать одновременно 5 мс и 5%; пороги фиксируются до запуска. Дополнительно:
+Review `COMMIT` and `ROLLBACK` counts, PostgreSQL errors, completed transactions
+per second and p50/p95 client latency from `BEGIN` to completion. Conflicts are
+never retried automatically. PQO checks initial table and sequence states and
+records the final ones. Consider differences in data and errors alongside latency.
+The original SQL stays unchanged.
 
-- регрессия SELECT, DML или любой команды более 2 мс и 10% блокирует рекомендацию;
-- дрейф A1/A2 или между сериями более 2 мс и 20% означает недостаточную надёжность;
-- размер индексов до и после записи должен укладываться в заданный бюджет;
-- результаты, состояния и очистка должны быть полностью подтверждены.
+Each attempt has a statement timeout and a one-second lock timeout. The total budget
+is 120 seconds. JSON exports omit SQL text and result rows. PQO verifies cleanup after
+completion or cancellation.
 
-`recommended` означает прохождение всех условий для измеренного сценария;
-`not_recommended` — измеренный отказ по эффекту или размеру; `inconclusive` —
-недостаточные/нестабильные данные, ошибка, отмена либо неподтверждённая очистка.
-Одна серия диагностическая. Успешный код завершения CLI не обязательно означает
-положительную рекомендацию. Постоянного применения к исходной БД в этом режиме нет.
+Try [retail-concurrent-load.sql](../examples/transactions/retail-concurrent-load.sql)
+on `pqo_insert_source` with the separate reference `pqo_insert_index_lab`. Start
+with four clients and four attempts each, comparing `READ COMMITTED` with `SERIALIZABLE`.
 
-## Переписывание SQL в транзакции
+## Transaction resources
 
-В разделе «Переписывание SQL» подготовьте варианты, выберите отдельный SELECT
-или «Вся транзакция» и при необходимости отредактируйте правый редактор.
-Полный автоматический вариант объединяет локальные замены SELECT и правила
-OR → IN, диапазон → BETWEEN для WHERE в UPDATE/DELETE. Сохраняются позиции,
-типы команд, SET, RETURNING, параметры и границы транзакции. Ручной полный
-вариант проходит те же проверки структуры и фактическую сверку на копиях.
+**Transaction resources** runs a normal control and a separate instrumented pass
+on fresh copies of the same sealed snapshot. Profile the baseline alone or compare it
+with indexes, rewritten SQL or both. One variant requires three databases and a comparison
+up to five. A write runs once per copy. PQO never adds an extra `EXPLAIN` execution
+to an already executed transaction.
 
-Допускаются одиночные OR→IN, диапазон→BETWEEN, удаление внутреннего ORDER BY
-без LIMIT/OFFSET и перенос допустимого HAVING. Только этот режим дополнительно
-разрешает один SELECT в FROM под внешней агрегацией, с двумя уровнями SELECT
-и одной физической таблицей. Эту FROM-подвыборку нельзя сочетать с JOIN.
-Обычный плоский SELECT с INNER/LEFT JOIN также можно заменить: действуют
-те же правила и фактическая проверка всей транзакции. Для SELECT CTE добавлен
-проверяемый NOT MATERIALIZED без LIMIT. Положительный IN в фильтре и
-фильтрующий INNER JOIN с DISTINCT могут быть заменены на EXISTS. NOT IN
-автоматически не заменяется. Произвольные подзапросы и изменение остальных
-команд DML не становятся допустимыми.
+Controls compare `SELECT` and `RETURNING` values, affected row counts, final tables
+and sequences. A mismatch stops comparison before instrumentation. On a separate
+copy, supported `SELECT`, `INSERT`, `UPDATE` and `DELETE` statements execute through
+`EXPLAIN (ANALYZE, BUFFERS, WAL, TIMING OFF, SUMMARY ON, FORMAT JSON)`. With an
+eligible user trigger, `TIMING ON` captures trigger timings. Control statements
+including `BEGIN`, `SET TRANSACTION`, savepoints and `COMMIT` or `ROLLBACK` run as
+written. Each profile is checked against its control for initial and final states,
+sequences, transaction modes and the output counts of `SELECT` and `RETURNING`.
 
-При замене отдельного SELECT ручной вариант должен сохранять все физические таблицы
-и число их вхождений, внешние
-ORDER BY и LIMIT. Остальные команды и их порядок остаются прежними. В A1/A2
-исполняется оригинал, в B — транзакция с заменой; новых индексов не создаётся.
-Сверяются все промежуточные результаты и конечные данные, затем общий эффект
-по той же политике. Проверка SELECT до записей не заменяет эту проверку контекста.
+`EXPLAIN` does not return the result values. Only the normal runs can establish that
+those values match. For DML without `RETURNING`, PQO does not infer a modified row
+count from root `Actual Rows`. It retains selected counters and avoids automatically
+saving full JSON plans with predicates and literals.
 
-## Совместная проверка индексов и переписывания
+### Interpret the counters
 
-В «Итоговая оптимизация» передаются 1–2 отмеченных индексных кандидата и
-подготовленный вариант SQL. Сохраняются уровни изоляции, SAVEPOINT и завершение
-COMMIT/ROLLBACK.
+| Metric | What it measures |
+| --- | --- |
+| Shared and local hits, reads, dirtied and written blocks | Buffer operations. Repeated accesses count again and a read need not reach physical storage. |
+| Temporary reads and writes | Temporary block traffic converted with the actual `block_size`. This can exceed the size of the files. |
+| WAL records, full-page images and bytes | Work by instrumented plans. Excludes commit, index builds, control reads and unrelated connections. |
+| Operator memory | Largest value reported by any one sort or hash operator. This excludes concurrent totals, backend memory and transaction-wide peak RAM. |
+| `EXPLAIN` time | Includes instrumentation. Use ordinary client timings to assess speedup. |
 
-Эталон проверяется и закрывается; из него создаётся один недоступный для обычных
-подключений снимок. Каждый фактический прогон начинается со свежей копии этого
-снимка. В каждой серии выполняются три варианта изменений, между ними — исходные
-прогоны. Порядок вариантов зафиксирован заранее и меняется между сериями.
-По умолчанию две серии означают 14 прогонов и 15 БД с учётом закрытого снимка.
-Соседний исходный замер участвует в оценке двух вариантов. В каждой копии
-транзакция запускается один раз. Общее ограничение составляет 600 с.
-Отдельные команды и DDL сохраняют свои лимиты.
+For a direct local TCP connection, PQO verifies which PostgreSQL process owns the
+session. During normal execution from `BEGIN` through completion, it collects that
+process's user and system CPU time and samples RSS about every 10 ms. RSS includes
+resident shared pages. Brief peaks between samples may be missed. Process metrics
+are unavailable for remote PostgreSQL, separate containers and inaccessible processes.
+Plan counters remain independent of process access.
 
-Флажок «По пять прогонов каждой фазы» включает повторение всего порядка из
-семи прогонов пять раз внутри каждой серии. При двух сериях создаётся 70
-рабочих копий и один закрытый снимок. Для каждой метрики приложение вычисляет
-медианы пяти замеров A1, B и A2 отдельно в каждой серии. База сравнения
-равна среднему двух контрольных медиан. Ограничения на дрейф, регрессии и
-выигрыш действуют по-прежнему. Результаты, итоговые данные, режимы и очистка
-проверяются для всех копий. Каждый исходный замер сохраняется в протоколе.
+Root counters already include child work. PQO sums only roots of different statements,
+including work later undone by `ROLLBACK TO`. It takes the maximum for memory. A dash
+means unavailable. See [EXPLAIN](https://www.postgresql.org/docs/17/sql-explain.html)
+and [sort and hash statistics](https://www.postgresql.org/docs/17/using-explain.html).
 
-Для каждого варианта отдельно применяются проверки результатов/RETURNING,
-итоговых строк, последовательностей, режимов, дрейфа, регрессии записи и размера
-индексов. Исходные состояния и результаты исходной транзакции сверяются также
-между всеми вариантами. Общая ошибка, отмена или неподтверждённая очистка
-блокируют выбор победителя. Совместный вариант не может скрыть неверный результат
-индексов или переписывания по отдельности.
+### Reproduce a spill
 
-Лучший выбирается среди вариантов, прошедших все проверки. При нескольких
-кандидатах его отрыв должен пройти абсолютный и относительный пороги в каждой
-серии; иначе вывод содержит несколько полезных вариантов без единственного
-лучшего. Это инженерная проверка на данном снимке и нагрузке, без вывода о
-статистической значимости или поведении конкурентного production-трафика.
+Normal and instrumented copies share the same `work_mem`. Inherit the actual value
+from the reference or specify 64–65,536 KiB for diagnosis. This leaves the source
+and reference settings intact. The profiler uses UTC, ISO, `jit=off` and `parallel=0`.
+Control snapshots warm pages. These isolated diagnostics are excluded from training
+and do not alter the regular comparison decision.
 
-В итоговой таблице первая строка — медиана всех исходных прогонов. Процент
-выигрыша варианта рассчитан по соседним исходным прогонам, поэтому он может
-отличаться от пересчёта относительно первой строки. Построение индексов и создание
-копий не входят во время транзакции. Полный протокол экспортируется в JSON.
+Run [retail-resource-profile.sql](../examples/transactions/retail-resource-profile.sql)
+on `pqo_insert_source` with `retail` and a separate reference. Try `OR` → `IN` on
+statement 6 and `incoming(warehouse_id) INCLUDE(quantity)` for the index. At 64 KiB
+the final sort spills to disk on the fixture. Raise `work_mem` to inspect operator
+memory. Change the final `COMMIT` to `ROLLBACK` to test full rollback.
 
-Пример для схемы university — `examples/transactions/university-four-way-optimization.sql`.
+## Supported execution contract
 
-## Отмена и очистка
+| Limit | Supported range |
+| --- | --- |
+| SQL block | `BEGIN` or `START TRANSACTION` through `COMMIT` or `ROLLBACK`, up to 20 statements and 50,000 characters |
+| Workload | Reads with `INSERT`, `UPDATE` or `DELETE`, or an explicitly `READ ONLY` transaction with reads |
+| Tables | Up to eight direct sources per `SELECT`, one write target, up to eight sources for `INSERT SELECT` and seven for `UPDATE FROM` or `DELETE USING`. Qualify each table with an allowed schema. |
+| Writes | `INSERT VALUES` up to 100 rows, `DEFAULT VALUES` or direct `SELECT` with explicit or implicit columns. `UPDATE` and `DELETE` require `WHERE` and may include `FROM` or `USING`. |
+| Insert conflicts | `DO NOTHING` or `DO UPDATE SET … [WHERE …]` with plain columns or `ON CONSTRAINT` for an immediate primary or unique key |
+| Catalog | 1–8 permanent heap tables with primary keys and supported built-in types |
+| Size | Reference up to 256 MiB. Snapshot up to two million rows and 256 MiB. |
+| Statement output | Up to 10,000 rows and 8 MiB in comparison format |
+| Trials | 1–3 series, total 300 seconds, statement timeout up to 30 seconds, lock timeout one second |
+| New indexes | Up to two, at most 64 MiB combined |
 
-Удаляются только копии, созданные текущим вызовом, с подтверждёнными именем,
-OID и владельцем. Принудительное завершение чужих подключений, FORCE и удаление
-по маске не используются. Обычная отмена дожидается очистки; каждый CREATE/DROP
-может ждать своего тайм-аута до 30 с. Очистка использует отдельный бюджет DDL,
-который не сокращается настройкой тайм-аута измеряемого запроса.
+### Joins and unsupported constructs
 
-Журнал `artifacts/disposable-recovery` хранит владение копиями без SQL и строк.
-После аварийного завершения оставшиеся БД сверяются с журналом вручную:
-автоматического удаления по старому журналу нет. Неподтверждённая очистка
-блокирует положительный итог.
+`SELECT` supports `INNER JOIN` and `LEFT [OUTER] JOIN`. An explicit `ON` must equate
+columns of the new table with an earlier source. Qualify the columns with source
+names or aliases. Connect the parts of a composite key with `AND`. PQO keeps all
+conditions. Chains, self joins with distinct aliases, filtering, grouping and allowed
+aggregates are supported. Result checks preserve duplicates and nulls. Reads see
+preceding writes.
 
-Примеры находятся в [examples/transactions](../examples/transactions).
-[Транзакция с JOIN](../examples/transactions/university-join-replay.sql)
-предназначена для источника `pqo_university_unseen` и отдельного эталона
-`pqo_university_index_lab`, подготовленных по инструкции ниже. Во вкладке
-«Индексные кандидаты» можно выбрать индекс `enrollments(student_id)`, затем
-перейти к выполнению на копиях. В «Переписывании SELECT» доступен вариант
-OR→IN для второй команды. Наличие кандидата не гарантирует ускорение.
-Подготовка стенда и повторяемая приёмка — в [testing.md](testing.md).
-Примеры режимов и точек сохранения:
-[смешанная транзакция](../examples/transactions/university-isolation-savepoints.sql),
-[SERIALIZABLE READ ONLY DEFERRABLE](../examples/transactions/university-readonly-serializable.sql).
+Execution excludes cross, right, full and natural joins, `JOIN … USING`, non-equality
+joins, `LATERAL`, recursive or modifying CTEs and arbitrary subqueries. Other exclusions
+include unknown functions, nondeterministic expressions, `OVERRIDING`, `MERGE`,
+`SELECT INTO`, row locks, arbitrary `SET` or `SET SESSION`, `SNAPSHOT`, `CHAIN` and
+prepared transactions. PQO rejects DML in `READ ONLY` and preserves a final rollback.
+
+### Joined writes
+
+`UPDATE … FROM` and `DELETE … USING` allow up to seven direct sources including
+self joins with distinct aliases, comma lists and inner or left joins. Connect each
+new source to earlier ones with column equalities joined by `AND` in `ON`. Mandatory
+equalities in `WHERE` must connect all sources to the target. Only the target receives
+writes. Other sources contribute index candidates without being counted as writes.
+
+For `UPDATE`, catalog checks must prove at most one source combination per target row.
+Every source must be bound by its complete immediate `PRIMARY KEY` or `UNIQUE` key
+to the target, already determined sources or constants. Include all composite key
+parts. `INCLUDE` columns do not establish uniqueness. An `OR`, computed key, deferred
+uniqueness or circular equality cannot prove the match. A left join's `ON` can constrain
+only its right source. If proof fails, PQO refuses before cloning even if the current
+rows happen to be unique. It never picks an arbitrary row or adds `DISTINCT` or `LIMIT`.
+
+`DELETE` allows multiple matches if `RETURNING` is absent or uses only the deleted
+row. Returning source columns requires the same uniqueness proof. Plain `RETURNING *`
+includes `FROM` or `USING` columns. Use `RETURNING target.*` for the target only.
+PQO compares returned rows as multisets and checks final data and sequences after
+the full transaction. It retains isolation level, statement order, `DEFAULT`, savepoints
+and the selected read replacement.
+
+Try [university-joined-writes.sql](../examples/transactions/university-joined-writes.sql)
+and [retail-joined-dml-savepoints.sql](../examples/transactions/retail-joined-dml-savepoints.sql).
+
+### Defaults and insert sources
+
+Constant defaults, omitted values or columns, `DEFAULT VALUES` and individual
+`UPDATE … SET column = DEFAULT` assignments are supported. The audit checks only
+defaults that can run. An unused `DEFAULT now()` or user function in the schema
+does not block an explicit-value update. Invoked time, random or user functions
+are rejected before cloning. PQO never substitutes constants to force a match.
+
+`INSERT SELECT` allows direct reads, inner and left joins, filters, approved expressions,
+`DISTINCT`, grouping, aggregates, `ORDER BY` and `LIMIT` with ordering. The source
+may read the target itself. Sequential execution preserves the server's statement
+snapshot and visibility of earlier writes. Selecting constants without `FROM` is valid.
+Nonrecursive read CTEs and predicate subqueries are allowed. Scalar subqueries,
+`UNION` and `LATERAL` are excluded.
+
+### Nonrecursive CTEs
+
+A top-level `WITH … AS (SELECT …)` may precede `SELECT`, `INSERT`, `UPDATE` or
+`DELETE`. A statement may use eight definitions and 64 source references, including
+chains and repeated references. CTE bodies use the same expression allowlist and
+direct inner or left joins. They may include filters, aggregates, `GROUP BY`,
+`DISTINCT`, `ORDER BY` and `LIMIT`. Name computed outputs with `AS` or supply a
+complete list of CTE column names. Stars expand in catalog order.
+
+A CTE can see only earlier definitions. Qualify physical tables with an allowed schema.
+CTEs cannot be write targets. Recursion, forward references, nested `WITH`, modifying
+bodies, window functions and arbitrary subqueries are excluded. Execution keeps
+`MATERIALIZED` or `NOT MATERIALIZED` as written without expanding the CTE inline.
+
+For `UPDATE FROM` and source columns in `RETURNING`, a CTE retains a provable key
+only by projecting a complete immediate key from one source. Filtering and renaming
+are allowed. Joins and grouping do not establish uniqueness. Global aggregation
+without `GROUP BY` and `SELECT` without `FROM` produce at most one row. When a
+unique match is required, losing the key stops the trial before copying.
+
+An outer predicate can suggest an index only through a direct projection of one
+physical source without a materialization, `LIMIT` or `DISTINCT` barrier. Other filters
+stay in their own scope. PQO never targets a CTE with `CREATE INDEX`. For a reused CTE
+without `LIMIT`, test `NOT MATERIALIZED` in the complete transaction, including the
+four-way comparison.
+
+Examples include [university-cte-transactions.sql](../examples/transactions/university-cte-transactions.sql)
+and [retail-cte-savepoints.sql](../examples/transactions/retail-cte-savepoints.sql).
+
+### Predicate subqueries
+
+`WHERE` and `HAVING` allow `EXISTS`, `NOT EXISTS`, `IN` and `NOT IN` subqueries.
+These can correlate with an outer `SELECT`, `UPDATE` or `DELETE` and use earlier
+CTEs, chains of inner or left joins and supported aggregates. Limits per statement
+are 16 subqueries, three nesting levels and 64 source references. Each `SELECT` has
+up to eight direct sources. `IN` compares one value with one output column.
+`EXISTS` allows `LIMIT` without ordering, including `LIMIT 0`.
+
+Catalog resolution respects scope. A local alias hides an outer one. A CTE cannot see
+aliases in the main statement. A nested aggregate cannot establish uniqueness of the
+outer CTE. Index candidates respect inner sources and alias boundaries. PQO preserves
+`NOT IN` because nulls in the set affect its result. See
+[PostgreSQL subquery expressions](https://www.postgresql.org/docs/17/functions-subquery.html).
+
+For a positive `IN` filter or filtering `INNER JOIN` with `DISTINCT`, PQO can propose
+`EXISTS`. Full replay compares every read and `RETURNING` result, final tables and
+sequences while preserving DML order, savepoints, isolation and block completion.
+Unsupported forms include subqueries in projections, `SET`, `RETURNING` or `ON CONFLICT`,
+tuple comparisons, scalar subqueries and arbitrary derived tables in `FROM`.
+
+- [retail-predicate-savepoints.sql](../examples/transactions/retail-predicate-savepoints.sql) uses `pqo_insert_source` and `retail` with a separate reference. Try `JOIN` → `EXISTS` on statement 8 and `IN` → `EXISTS` on statement 9.
+- [university-predicate-transactions.sql](../examples/transactions/university-predicate-transactions.sql) uses `pqo_university_unseen` and `university`. Try replacements on statements 7 and 8.
+
+### Insert column mapping and row order
+
+Output columns map to target columns by position. The catalog resolves `*` and
+`alias.*` without executing the query. Unknown sources and incorrect column counts
+fail before cloning. Omitted columns invoke defaults. Explicit `NULL` stays null.
+Potential defaults are audited even for an empty source. A false `WHERE` cannot
+authorize an arbitrary function.
+
+PQO preserves the source ordering clause. Without a unique `ORDER BY`, a different
+plan can assign generated IDs to different rows. Even if business projections and
+sequence consumption agree, a mismatch in final data prevents a recommendation.
+Passing one trial cannot guarantee stable ordering under future plans. See
+[PostgreSQL row ordering](https://www.postgresql.org/docs/17/queries-order.html).
+
+The 10,000-row limit on changed or returned rows is checked after execution on the
+disposable copy. PQO never injects a `LIMIT` to truncate the original query. Exceeding
+the cap stops the trial and triggers cleanup. A source table can receive a trial
+index without being counted as a write target.
+
+### UPSERT
+
+`INSERT` supports `ON CONFLICT DO NOTHING` and `DO UPDATE` with individual assignments,
+target table or alias references, `EXCLUDED`, optional `WHERE` and `RETURNING`.
+Specify one to eight plain columns or `ON CONSTRAINT` naming an immediate primary
+or unique constraint. `DO NOTHING` may omit the target.
+
+Before cloning, PQO checks the catalog for a suitable full unique index. `INCLUDE`
+columns are excluded from uniqueness. Composite keys, ordinary nullable unique keys
+and `NULLS NOT DISTINCT` retain PostgreSQL semantics. Partial or expression targets,
+special operator classes or collations, deferred arbiters, tuple `SET` assignments
+and internal deferred uniqueness triggers are unsupported. PQO does not split
+conflicting rows in one `VALUES` list to avoid a PostgreSQL error. An error stops
+the trial and triggers cleanup.
+
+Defaults are checked on both the proposed row and the update path. Neither a skipped
+conflict nor a currently false filter permits an arbitrary default function.
+`RETURNING` contains only inserted or updated rows. No output after `DO NOTHING`
+or a false `WHERE` is valid. See [INSERT](https://www.postgresql.org/docs/17/sql-insert.html).
+
+The candidate list flags potential key and `INCLUDE` changes on the update path.
+Unknown branch costs remain unknown. The full command time counts toward the workload.
+The app does not split the count into separate insert and update totals.
+
+### Identity columns and sequences
+
+`serial`, `GENERATED ALWAYS AS IDENTITY` and `GENERATED BY DEFAULT AS IDENTITY`
+require owned integer sequences with `CACHE 1` and `NO CYCLE`. Up to 32 sequences
+are allowed across the checked tables. Shared, external and unowned sequences,
+explicit `nextval` or `setval` in user SQL and other cache settings are excluded.
+`ALWAYS` remains in effect. Invalid explicit inserts end the trial without a recommendation.
+
+PQO compares configuration, `last_value` and `is_called` before and after each run.
+Reports store checksums in place of issued numbers. `ROLLBACK` and `ROLLBACK TO`
+restore rows but cannot undo `nextval`. Final numbers may differ from the starting
+numbers. Final states must agree across A1, B and A2. The reference counters are
+neither reset nor consumed. All phases inherit sequences from one sealed snapshot.
+See [PostgreSQL sequences](https://www.postgresql.org/docs/17/functions-sequence.html).
+
+### Schema restrictions and audit triggers
+
+The checked schemas exclude generated columns, user-defined types and collations,
+partitioning, inheritance, rules, check and exclusion constraints, cascading or
+external foreign keys and nonstandard indexes. Ordinary primary and unique keys and
+internal `NO ACTION` or `RESTRICT` foreign keys are supported. Extensions other than
+`plpgsql`, event triggers and subscriptions block replay. Review the
+[execution guard](../src/pqo/transaction_replay_guard.py). Only use this bounded
+runner with a trusted test database. It cannot sandbox arbitrary SQL.
+
+Supported user triggers are single-event PL/pgSQL row triggers for `AFTER INSERT`,
+`AFTER UPDATE` or `AFTER DELETE`. The body must contain a single insert into another
+checked table and `RETURN NULL`. Name the columns explicitly and supply values
+from `OLD`, `NEW` or simple string constants. Snapshots include the audit table.
+`WHEN` conditions, chains of user triggers and `SECURITY DEFINER` are rejected.
+
+### Row-level security and procedures
+
+For RLS tables, use `SET LOCAL ROLE role_name` once after any initial `SET TRANSACTION`.
+Grant the role ordinary privileges on the required laboratory schemas and tables.
+Assign table grants separately after transferring an environment. PQO rejects
+`SUPERUSER`, `BYPASSRLS` and roles that effectively bypass the policy. The laboratory
+account must be able to assume the role and see every row for initial and final
+checks. Policies may compare columns to constants or `CURRENT_USER`. Subqueries
+and user functions in policies are unsupported. Standalone read trials cannot
+use `SET LOCAL ROLE`. Test the complete transaction under the role.
+
+`CALL schema.procedure()` supports a single SQL procedure without arguments,
+`SECURITY DEFINER` or local settings. Its `BEGIN ATOMIC` body must contain one
+supported write to a checked table. Updates and deletes must filter by every
+primary key column. PQO checks data before and after replay. There is no `EXPLAIN`
+for `CALL`. Its write contributes to client time and final state while plan counters
+remain unavailable.
+
+### Retail fixtures
+
+Use the source in the connection profile and the separate reference for replay.
+The setup commands create new databases without replacing existing ones. Each
+fixture uses the `retail` schema.
+
+| Example | Create with | Source and reference |
+| --- | --- | --- |
+| [Defaults and savepoints](../examples/transactions/retail-defaults-savepoints.sql) | `.venv\Scripts\python.exe -m pqo.unseen_database create-defaults` | `pqo_defaults_source` and `pqo_defaults_index_lab` |
+| [Upsert](../examples/transactions/retail-upsert-savepoints.sql) | `python -m pqo.unseen_database create-upsert` | `pqo_upsert_source` and `pqo_upsert_index_lab` |
+| [Insert from a query](../examples/transactions/retail-insert-select-savepoints.sql) | `python -m pqo.unseen_database create-insert-select` | `pqo_insert_source` and `pqo_insert_index_lab` |
+
+- The defaults example starts with 60,000 orders and covers serial, identity, `DEFAULT`, savepoints and replacing a read.
+- The upsert example starts with 30,000 stock records. It inserts, skips a duplicate, increases stock, exercises a false filter, rolls back an update to a savepoint and offers a rewrite. Phase checks account for sequence numbers consumed during conflicts.
+- The insert-select example starts with 50,000 input rows and one target row. It changes the source, inserts or updates 1,000 joined items, undoes a trial bulk update and checks a read. The candidate on `retail.incoming(warehouse_id)` helps test reads of the source.
+
+Sequential trials use one user session at a time. They verify the effective isolation
+mode for that run without simulating arbitrary concurrency, outside locks or write skew.
+SQLSTATE `40001` or `40P01` stops the check without retry or recommendation. A user
+savepoint does not automatically catch SQL errors. Client-side error handling branches
+are outside replay.
+
+## Workload decision
+
+The default requires two complete series. Set thresholds before starting.
+In each series the total gain must reach both 5 ms and 5% by default.
+Additional checks apply independently.
+
+- A regression exceeding both 2 ms and 10% in reads, DML or any statement blocks a recommendation.
+- A1/A2 drift or cross-series drift exceeding both 2 ms and 20% makes the evidence unreliable.
+- Indexes must fit the size budget both before and after writes.
+- All results, states and cleanup must be verified.
+
+| Status | Meaning |
+| --- | --- |
+| `recommended` | All criteria passed for this measured workload. |
+| `not_recommended` | Measured performance or size failed the criteria. |
+| `inconclusive` | Evidence was insufficient or unstable, an error occurred, the trial was canceled or cleanup was unverified. |
+
+One series is diagnostic only. A successful CLI exit can still report a negative
+decision. This mode applies no permanent changes to the source.
+
+## Rewrite SQL inside a transaction
+
+Under **Rewrite SQL**, generate alternatives, choose a single `SELECT` or the entire
+transaction and edit the right-hand pane if needed. The automatic full variant
+combines local read rewrites with `OR` → `IN` and range → `BETWEEN` in the `WHERE`
+clauses of `UPDATE` and `DELETE`. It preserves statement positions and types,
+`SET`, `RETURNING`, parameter bindings and transaction boundaries. A manual full
+alternative goes through the same structural checks and replay on copies.
+
+Single-query options include `OR` → `IN`, inclusive range → `BETWEEN`, removing an
+inner `ORDER BY` without `LIMIT` or `OFFSET` and moving an eligible `HAVING` filter.
+Only this mode also permits one `SELECT` in `FROM` beneath an outer aggregate, with
+two query levels and one physical table. That derived table cannot be combined with
+a join. A flat query with inner or left joins can be replaced under the same rules
+and full replay checks.
+
+A read CTE without `LIMIT` may qualify for `NOT MATERIALIZED`. Positive `IN` filters
+and filtering inner joins under `DISTINCT` may qualify for `EXISTS`. PQO never
+automatically rewrites `NOT IN`. Arbitrary subqueries and other changes to write
+statements remain excluded.
+
+A manual single-query replacement must retain all physical tables and their occurrence
+counts, outer `ORDER BY` and `LIMIT`. Other statements stay in their original positions.
+A1 and A2 execute the original block. B executes the replacement without new indexes.
+Compare every intermediate result and the final data before applying the same workload
+decision rules. A standalone check before any writes cannot establish this behavior.
+
+## Compare indexes and rewrites together
+
+Send one or two selected index candidates and the prepared SQL alternative to
+**Overall optimization**. PQO preserves isolation, savepoints and the original
+`COMMIT` or `ROLLBACK`.
+
+PQO checks the reference and creates one sealed snapshot closed to ordinary connections.
+Each execution starts on a fresh copy. Each series interleaves three changes
+(indexes, rewrite, both) with the original transaction. The order is fixed in advance
+and changes between series. Neighboring variants share a baseline measurement.
+Each copy executes the transaction once. The total limit is 600 seconds. Individual
+commands and DDL retain their own time limits.
+
+| Two-series configuration | Executions | Databases including the sealed snapshot |
+| --- | --- | --- |
+| Default | 14 | 15 |
+| Five runs per phase | 70 | 71 |
+
+With five runs per phase, PQO repeats the seven-run order five times in each series.
+For every metric it takes separate medians for A1, B and A2 within that series.
+The baseline is the mean of the two control medians. Drift, regression and gain checks
+still apply. PQO verifies results, final data, modes and cleanup for every copy and
+keeps every raw timing in the report.
+
+Each variant must pass checks for results, `RETURNING`, final rows, sequences,
+modes, drift, write regressions and index size. The starting states and baseline
+results must also agree across all variants. A shared error, cancellation or unverified
+cleanup prevents a winner. The combined variant cannot hide incorrect results from
+indexes or rewriting alone.
+
+Only variants passing all checks are eligible. If several pass, the leader must beat
+the others by both thresholds in every series. Otherwise the report lists multiple
+useful options without choosing one. This comparison covers a specific snapshot and
+workload. It does not establish statistical significance or predict concurrent
+production traffic.
+
+The first row gives the median of all baseline executions. Each variant's gain uses
+its neighboring baseline runs, so recalculating it from the first row can give a
+different percentage. Transaction timing excludes index builds and cloning.
+Export the full report as JSON.
+
+Try [university-four-way-optimization.sql](../examples/transactions/university-four-way-optimization.sql).
+
+## Cancellation and cleanup
+
+PQO removes only databases created by the current invocation after verifying exact
+name, OID and owner. Cleanup never uses name patterns, `FORCE` or termination of
+unrelated connections. Normal cancellation waits for cleanup. Each `CREATE` or `DROP`
+can take up to 30 seconds to time out. DDL cleanup has a separate budget unaffected
+by the measured query timeout.
+
+`artifacts/disposable-recovery` records copy ownership without SQL or row values.
+After a crash, compare remaining databases against this journal manually.
+PQO never automatically drops databases from an old journal. Unverified cleanup
+blocks a positive decision.
+
+## More examples
+
+Browse [transaction examples](../examples/transactions) and follow the
+[test environment setup](testing.md). The [join example](../examples/transactions/university-join-replay.sql)
+uses `pqo_university_unseen` with the separate `pqo_university_index_lab` reference.
+Select `enrollments(student_id)` among the candidates and run it on copies.
+In **Rewrite SQL**, try `OR` → `IN` on statement 2. Measure the effect before deciding.
+
+For modes and savepoints, try the [mixed transaction](../examples/transactions/university-isolation-savepoints.sql)
+and [SERIALIZABLE READ ONLY DEFERRABLE](../examples/transactions/university-readonly-serializable.sql).

@@ -1,62 +1,62 @@
-# Резервное копирование и восстановление
+# Backup and recovery on Windows
 
-Windows-скрипты работают с PostgreSQL из локального Docker Compose. Один снимок
-содержит одну БД, локальные артефакты приложения/проекта, настройки Windows при
-их наличии и manifest с размерами и SHA-256. `.env` не копируется.
+These scripts target PostgreSQL in the local Docker Compose environment. A snapshot
+contains one database, local application and project artifacts, Windows settings if
+present, and a manifest with file sizes and SHA-256 checksums. It excludes `.env`.
 
-Имя БД задаётся `POSTGRES_DB`, роль — `POSTGRES_USER`; по умолчанию оба значения
-`query_optimizer`. Профили подключений GUI эти скрипты не читают. При отдельной
-служебной БД `pqo_service` её нужно сохранять отдельно. Для внешнего сервера
-используйте его штатный процесс резервного копирования.
+The scripts read `POSTGRES_DB` and `POSTGRES_USER`, both defaulting to `query_optimizer`.
+Desktop connection profiles are ignored. Back up a separate service database such as
+`pqo_service` independently. Use the regular backup procedure for any external server.
 
-## Создание снимка
+## Create a snapshot
 
-Docker Desktop и контейнер должны работать:
+Start Docker Desktop and the PostgreSQL container before running the script.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\backup_windows.ps1
 ```
 
-Пример отдельной копии служебной БД:
+For a separate service database, use a dedicated destination.
 
 ```powershell
 $env:POSTGRES_DB = "pqo_service"
 powershell -ExecutionPolicy Bypass -File scripts\backup_windows.ps1 -BackupRoot "E:\PQO Backups\service"
 ```
 
-Для разных БД используйте разные каталоги хранилища. По умолчанию путь выбирается
-из `PQO_BACKUP_ROOT`, каталога OneDrive либо соседнего с проектом `PQO Backups`.
-Незавершённый снимок имеет имя `.partial-*` и не участвует в восстановлении.
-Окончательное имя появляется после успеха; результат фонового запуска записывается
-в `last-backup-status.json`.
+Use a distinct backup root for each database. The default comes from `PQO_BACKUP_ROOT`,
+OneDrive or a `PQO Backups` folder next to the repository. Incomplete snapshots use
+`.partial-*` names and are excluded from restores. A snapshot receives its final name
+only on success. Background runs record their result in `last-backup-status.json`.
 
-По умолчанию остаётся минимум семь снимков, более старые удаляются после 30 дней.
-Параметры — `-MinimumCopies` и `-RetentionDays`. Незавершённые собственные каталоги
-старше суток очищаются отдельно.
+The default policy keeps at least seven snapshots and removes older copies after
+30 days. Adjust it with `-MinimumCopies` and `-RetentionDays`. The script cleans up
+its own incomplete directories older than one day separately.
 
-## Плановый запуск
+## Schedule backups
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install_backup_task.ps1 -DailyAt "20:00"
 ```
 
-Задача запускается от текущего пользователя и требует Docker Engine.
-По умолчанию она сохраняет `query_optimizer`. Для другого имени БД нужно настроить
-окружение самой задачи: переменная, заданная только в открытом PowerShell, не
-становится постоянной настройкой планировщика. Удаление задачи — параметр `-Remove`.
+The scheduled task runs as the current user and requires Docker Engine. The default
+database is `query_optimizer`. To change it, configure the task's environment.
+Variables in an open PowerShell session do not persist in Task Scheduler.
+Use `-Remove` to unregister the task.
 
-## Восстановление
+## Restore a snapshot
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\restore_windows.ps1
 ```
 
-По умолчанию последний завершённый снимок восстанавливается в отдельную БД
-`query_optimizer_restored`. `-Snapshot` выбирает конкретный снимок,
-`-BackupRoot` — хранилище, `-DatabaseName` — имя назначения.
+The default destination for the latest complete snapshot is a separate database
+named `query_optimizer_restored`. Use `-Snapshot` to choose a snapshot, `-BackupRoot`
+to select the store and `-DatabaseName` to set the destination.
 
-Перед восстановлением проверяются manifest и SHA-256. Существующая БД не
-заменяется без `-ReplaceDatabase`. `-RestoreArtifacts` и `-RestoreSettings`
-отдельно включают восстановление файлов и настроек. Артефакты объединяются:
-одноимённые файлы заменяются, остальные сохраняются.
-Снимки не шифруются; учитывайте содержимое SQL-журналов и локальных результатов.
+The restore verifies the manifest and SHA-256 checksums first. Replacing an existing
+database requires `-ReplaceDatabase`. Restore files and settings independently with
+`-RestoreArtifacts` and `-RestoreSettings`. Artifact files with matching names are
+overwritten during the merge. Other files stay in place.
+
+> [!WARNING]
+> Snapshots are unencrypted. Protect their contents, including SQL logs and local results.

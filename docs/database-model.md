@@ -1,65 +1,61 @@
-# Служебная схема и данные
+# Service schema and sample data
 
-Исследуемые БД и служебное хранилище имеют разные подключения. В служебной БД
-находится схема `pqo`; исследуемым источникам она не требуется. Настройка и
-миграции описаны в [connections.md](connections.md).
+PQO connects independently to the source and service databases. Only the service
+database needs the `pqo` schema. See [connections and migrations](connections.md).
 
-## Схема pqo
+## The pqo schema
 
-| Таблица | Назначение |
+| Table | Contents |
 | --- | --- |
-| `query_run` | SQL, статус запуска и контекст источника |
-| `query_features` | признаки структуры SQL |
-| `execution_plan` | JSON-план и агрегированные признаки плана и каталога |
-| `model_prediction` | прогноз и версия модели |
-| `index_recommendation` | индексные кандидаты и их статусы |
-| `recommendation_audit` | изменения статусов индексных кандидатов |
-| `sequential_analysis` | итог последовательного индексного анализа |
-| `sequential_analysis_step` | проверенные шаги и измерения |
-| `structural_recommendation` | структурные гипотезы |
-| `structural_validation` | результаты их фактической проверки |
+| `query_run` | SQL text, run status and source context |
+| `query_features` | SQL structure features |
+| `execution_plan` | JSON plan and aggregated plan and catalog features |
+| `model_prediction` | Prediction and model version |
+| `index_recommendation` | Index candidates and their statuses |
+| `recommendation_audit` | Index candidate status changes |
+| `sequential_analysis` | Sequential index analysis result |
+| `sequential_analysis_step` | Steps tested and measurements |
+| `structural_recommendation` | Structural optimization hypotheses |
+| `structural_validation` | Measured validation results for structural hypotheses |
 
-План и признаки связаны с запуском по `query_run_id`. Один запуск может иметь
-несколько прогнозов и рекомендаций. Шаг определяется парой
-`(sequential_analysis_id, step_number)`; аудит и проверки зависят от рекомендации.
-Удаление служебного анализа удаляет зависимые записи, а не предметные данные.
+Plans and features reference a run through `query_run_id`. One run can have multiple
+predictions and recommendations. The pair `(sequential_analysis_id, step_number)`
+identifies a step. Audit and validation records refer to their recommendation.
+Deleting an analysis removes its dependent records while leaving source data intact.
 
-`query_run.target_context` хранит адрес сервера, БД, роль и выбранные схемы
-без пароля. Это позволяет различать результаты одинакового SQL из разных БД.
-Сохранение регистрации, признаков и плана выполняется транзакционно.
+`query_run.target_context` stores the server address, database, role and selected schemas
+without the password. It distinguishes identical SQL analyzed against different sources.
+Registration, features and the plan are saved in one transaction.
 
-Авторитетное описание полей, ограничений и процедур — SQL-миграции в
-[database/init](../database/init). Для отдельной служебной БД используются
-миграции 001–009 и 012–014; предметные схемы устанавливаются отдельно.
+The [SQL migrations](../database/init) define the fields, constraints and routines.
+Use migrations 001–009 and 012–014 for a standalone service database. Install sample
+schemas separately.
 
-## Статусы и аудит
+## Status transitions and auditing
 
-Функция `pqo.register_query_run` регистрирует запуск. Процедура
-`pqo.set_recommendation_status(bigint, text, text)` блокирует строку рекомендации,
-проверяет ожидаемый старый статус и выполняет допустимый переход:
+`pqo.register_query_run` registers a run. The procedure
+`pqo.set_recommendation_status(bigint, text, text)` locks the recommendation,
+checks the expected previous status and allows these transitions.
 
-- `proposed` → `accepted` или `rejected`;
-- `accepted` → `applied`;
-- `applied` → `reverted`.
+- `proposed` → `accepted` or `rejected`
+- `accepted` → `applied`
+- `applied` → `reverted`
 
-Неверный переход, отсутствующая строка или устаревшее ожидаемое значение
-отклоняются. Guard-триггер также контролирует прямой UPDATE, а отдельный триггер
-записывает аудит. Статус и аудит откатываются вместе. Процедура не выполняет DDL;
-принятие в истории не означает, что индекс создан.
+The procedure rejects invalid transitions, missing rows and stale status values.
+A guard trigger checks direct updates, and another trigger writes the audit record.
+Changes and their audit records roll back together. The procedure runs no DDL.
+Accepting an index in History only records a decision.
 
-## Демонстрационные схемы
+## Sample schemas
 
-Локальный Docker-стенд содержит `aviation`, `retail`, `logistics`, `chbenchmark`
-и `pagila`: авиаперевозки, торговлю, логистику, складские заказы и видеопрокат.
-Их схемы и начальные данные лежат в `database/init`. Повторный запуск контейнера
-не загружает данные заново в существующий том.
+The local Docker environment includes `aviation`, `retail`, `logistics`, `chbenchmark`
+and `pagila` for air travel, retail, logistics, warehouse orders and video rental.
+Their definitions and seed data live in `database/init`. Restarting a container
+does not reseed an existing volume.
 
-Отдельная синтетическая БД `pqo_university_unseen` создаётся модулем
-`pqo.unseen_database` из [university.sql](../database/unseen/university.sql).
-Она используется примерами и тестами транзакций; это не внешний рабочий сервер.
-Порядок подготовки — в [testing.md](testing.md).
+`pqo.unseen_database` creates the synthetic `pqo_university_unseen` database from
+[university.sql](../database/unseen/university.sql). Transaction examples and tests
+use this local fixture. See [setup instructions](testing.md).
 
-Источники и роли наборов данных описаны в
-[dataset/postgresql/README.md](../dataset/postgresql/README.md).
-Происхождение и лицензия Pagila сохранены в
-[vendor README](../database/vendor/pagila/README.md).
+For dataset sources and intended use, see [PostgreSQL measurements](../dataset/postgresql/README.md).
+The [vendor README](../database/vendor/pagila/README.md) records Pagila's origin and license.

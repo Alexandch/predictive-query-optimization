@@ -1,98 +1,92 @@
-# Проверка индексов и переписывания SQL
+# Test indexes and SQL rewrites
 
-Быстрый анализ формирует кандидатов. Итоговое решение появляется после отдельной
-фактической проверки: предварительная ML-оценка и структурная гипотеза не дают
-разрешения на применение.
+Quick analysis supplies candidates. Before applying a change, run the corresponding
+measured check. Prediction scores and structural hypotheses alone cannot establish
+that an optimization works.
 
-## Индексные кандидаты
+## Index candidates
 
-Генератор учитывает условия фильтра и соединений, сортировку, ключи и INCLUDE.
-Покрытие проверяется по существующим индексам; частичный или выраженческий
-индекс не считается безусловной заменой обычного кандидата.
+The generator considers filters, joins, ordering, keys and `INCLUDE` columns.
+It checks coverage against existing indexes. A partial or expression index cannot
+automatically stand in for a regular candidate.
 
-Глубокий анализ создаёт пробные индексы, получает фактические планы и измеряет
-время. Кандидат принимается только при использовании индекса PostgreSQL,
-прохождении порога исходного времени, абсолютного и относительного выигрыша.
-Стандартные минимальные выигрыши — 5 мс и 5%; значения настраиваются в интерфейсе.
-Последовательная проверка ограничена двумя шагами и бюджетом новых индексов.
+**Test indexes** builds trial indexes, collects actual plans and times the query.
+PostgreSQL must use the index. The baseline runtime must pass its threshold, and the
+improvement must meet both the absolute and relative thresholds. The defaults are
+5 ms and 5%. Adjust them in the desktop app. Sequential trials allow up to two steps
+within the budget for new indexes.
 
-Пробные изменения откатываются. Постоянное создание проверенного набора —
-отдельная подтверждаемая операция. Локальный журнал хранит точные имена созданных
-приложением индексов и используется при их откате. Построение, размер и влияние
-на запись показываются отдельно; измеренный эффект относится к текущему SQL.
+Trial changes roll back. Permanent creation of a verified set requires a separate
+confirmation. PQO records the exact names of indexes it created in a local journal
+for rollback. Review build cost, size and write impact separately. The gain shown
+here applies to the current SQL.
 
-Список действий и проба из CLI:
+To list actions and run a trial from the CLI, use
 
 ```powershell
 .\.venv\Scripts\pqo-index.exe "SELECT flight_id FROM aviation.flights WHERE departure_airport = 'MSQ'"
 .\.venv\Scripts\pqo-index.exe --action-index 1 --repetitions 3 "SELECT flight_id FROM aviation.flights WHERE departure_airport = 'MSQ'"
 ```
 
-Вторая команда реально выполняет запрос и создаёт пробный индекс с откатом.
+The second command executes the query, creates a trial index and rolls it back.
 
-## Два редактора SQL
+## Compare the two editors
 
-Слева остаётся исходный запрос, справа — автоматический или ручной вариант.
-Подготовка варианта не заменяет исходник. Изменённые строки подсвечиваются,
-при наведении виден старый текст; отдельного дублирующего текстового diff нет.
+Keep the original SQL on the left. Generate an alternative or type one on the right.
+Changed lines are highlighted in place. Hover to see the previous text.
 
-«Проверить вариант и измерить оба SQL» выполняет:
+**Verify alternative and time both queries** performs four checks.
 
-1. проверку допустимости обоих read-only запросов;
-2. сравнение мультимножеств через `EXCEPT ALL` в двух направлениях;
-3. прогрев и чередующиеся замеры исходного и нового SQL в одном
-   `READ ONLY REPEATABLE READ` снимке;
-4. сравнение медиан с настроенными порогами выигрыша.
+1. Validate both statements as supported read-only queries.
+2. Compare multisets with `EXCEPT ALL` in both directions, one after the other.
+3. Warm up and alternate timed executions within one `READ ONLY REPEATABLE READ` snapshot.
+4. Compare the medians against the configured gain thresholds.
 
-Направления `EXCEPT ALL` выполняются последовательно. Несовпадение,
-тайм-аут или ошибка не считаются подтверждением. Редактирование варианта
-сбрасывает прежнюю проверку. Применить можно только подтверждённый текст;
-кнопка возврата восстанавливает исходник.
+A mismatch, timeout or error prevents confirmation. Editing the alternative invalidates
+the previous check. Only the verified text can replace the original. Use the restore
+action to bring the original back.
 
-Совпадение на одном снимке не доказывает равенство для любых данных и не
-подтверждает порядок строк. Отдельного внимания требуют дубликаты, NULL,
-недетерминированные выражения и LIMIT с неуникальной сортировкой.
+> [!NOTE]
+> Matching multisets on one snapshot cannot establish equivalence for all possible data
+> or guarantee row order. Check duplicates, `NULL`, nondeterministic expressions and
+> `LIMIT` with non-unique ordering.
 
-## Автоматические правила
+## Automatic rules
 
-Генератор основан на ограниченных правилах:
+| Pattern | Candidate change |
+| --- | --- |
+| Positive or zero `COUNT(*)` test | Use `EXISTS` or `NOT EXISTS` respectively. |
+| Equalities on the same column joined by `OR` | Use `IN`. |
+| Inclusive range bounds | Use `BETWEEN`. |
+| Inner `ORDER BY` without a result-dependent restriction | Remove the sort. |
+| Reused CTE | Try `NOT MATERIALIZED`. |
+| Aggregation before a window function | Try `MATERIALIZED`. |
+| Eligible nonaggregate `HAVING` condition | Move the condition to `WHERE`. |
+| Correlated scalar aggregate | Group rows and use `LEFT JOIN`. |
+| Compatible correlated aggregates | Combine them into one grouping. |
+| Filtering `INNER JOIN` chain under `DISTINCT` | Use `EXISTS` and retain `DISTINCT`. |
+| Positive `IN` subquery in `WHERE` or `HAVING` | Try `EXISTS` after checking qualifiers and shadowed names. Exclude `NOT IN`, projections and `IS NULL` tests. |
 
-- положительный `COUNT(*)` → `EXISTS`, нулевой → `NOT EXISTS`;
-- равенства одного столбца через OR → IN;
-- включительные границы диапазона → BETWEEN;
-- удаление внутреннего ORDER BY без влияющих на результат ограничений;
-- пробные NOT MATERIALIZED для повторного CTE и MATERIALIZED для агрегата
-  перед оконной функцией;
-- перенос допустимого неагрегатного HAVING в WHERE;
-- коррелированный скалярный агрегат → группировка с LEFT JOIN;
-- объединение совместимых коррелированных агрегатов в одну группировку;
-- фильтрующая цепочка INNER JOIN под DISTINCT → EXISTS с сохранением DISTINCT;
-- положительный IN с подзапросом в WHERE/HAVING → EXISTS, с проверкой
-  квалификаторов и затенения имён; NOT IN, проекции и проверки IS NULL исключены.
+Some rules can form a bounded two-step rewrite. Each has eligibility checks in the
+[rule registry](../src/pqo/sql_rewrite.py). The generator preserves composite keys
+and keeps `COUNT` at zero for absent child rows. It cannot infer the intended business
+meaning of `SUM` after a join multiplies rows.
 
-Некоторые правила можно объединить в ограниченный двухшаговый вариант.
-У каждого правила свои проверки допустимости; реестр находится в
-[sql_rewrite.py](../src/pqo/sql_rewrite.py). Составные ключи не отбрасываются,
-COUNT при отсутствии дочерних строк сохраняет нулевой результат. Генератор
-не исправляет произвольную бизнес-семантику SUM после размножающего JOIN.
+Any rewrite can be slower. An empty list means no supported rule matched this query.
+Other optimizations may still exist.
 
-Любое преобразование может замедлить SQL. Отсутствие кандидатов означает,
-что поддерживаемое правило не подошло, а не что запрос оптимален.
-
-## CLI и примеры
+## CLI and examples
 
 ```powershell
 .\.venv\Scripts\pqo-rewrite.exe --generate-only "SELECT flight_id FROM aviation.flights WHERE departure_airport = 'MSQ' OR departure_airport = 'SVO'"
 .\.venv\Scripts\pqo-rewrite.exe "SELECT flight_id FROM aviation.flights WHERE departure_airport = 'MSQ' OR departure_airport = 'SVO'"
 ```
 
-Первый вызов только генерирует варианты, второй запускает фактическую проверку.
-Примеры: [коррелированные агрегаты](../examples/aviation-shared-aggregates-rewrite.sql),
-[фильтрующие JOIN](../examples/retail-customer-join-chain-rewrite.sql),
-[индекс](../examples/logistics-index-check.sql).
-Требуются соответствующие схемы и данные.
+The first command generates alternatives only. The second runs a measured check.
+Try [correlated aggregates](../examples/aviation-shared-aggregates-rewrite.sql),
+[filtering joins](../examples/retail-customer-join-chain-rewrite.sql) or an
+[index trial](../examples/logistics-index-check.sql) with the matching schemas and data.
 
-Локальный журнал проверок просматривается через `pqo-rewrite-journal`.
-Обучаемое ранжирование вариантов пока работает офлайн и не меняет рабочий
-генератор; см. [experiments.md](experiments.md).
-Для SELECT внутри транзакции действует более узкий [контракт](transactions.md).
+Inspect the local journal with `pqo-rewrite-journal`. Learned ranking currently runs
+[offline](experiments.md) and leaves the live generator unchanged. For a `SELECT`
+inside a transaction, follow the narrower [transaction rules](transactions.md).

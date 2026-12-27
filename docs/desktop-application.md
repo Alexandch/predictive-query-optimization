@@ -1,131 +1,122 @@
-# Работа с приложением
+# Desktop user guide
 
-При запуске открывается страница «Начало» с четырьмя шагами. Рабочее окно содержит
-вкладки «Анализ», «Транзакции», «История» и «Настройки». «Расширенный режим»
-открывает обучение, эксперименты, выбор моделей и дополнительные способы проверки.
+**Home** walks you through four steps. The workspace has **Analysis**, **Transactions**,
+**History** and **Settings** tabs. Turn on **Advanced mode** for training, experiments,
+model selection and extra checks. To switch the interface to English, use **Language**
+on the home screen or in Settings. Save your work before the workspace reopens.
 
-## От подключения до сравнения транзакции
+## From connection to full transaction
 
-1. На странице «Начало» настройте подключение, проверьте его и выберите схемы.
-2. Задайте новое имя стенда и нажмите «Создать тестовый стенд». Можно выбрать
-   сервер источника или другое сохранённое подключение к тестовому PostgreSQL.
-   Приложение создаёт две новые БД: рабочую копию и эталон с суффиксом `_base`.
-   Профиль источника сохраняется, активным становится профиль рабочей копии.
-3. Откройте анализ SQL: проверьте прогноз, индексы или вариант SELECT на рабочей
-   копии. Исходный и изменённый запросы находятся рядом, изменения подсвечиваются.
-4. Загрузите транзакцию. После разбора выберите SELECT в списке команд и нажмите
-   «Проверить выбранный SELECT отдельно». Кнопка «Вернуть вариант в проверку
-   транзакции» переносит замену обратно. Затем явно подтвердите и запустите
-   проверку всей транзакции: каждый вариант выполняется на свежей копии эталона.
+1. On **Home**, set up a connection, test it and choose schemas.
+2. Enter a new name and click **Create test environment**. Use the source server or another saved test connection. PQO creates a working database and a reference database with the suffix `_base`. It retains the source profile and switches to the working copy.
+3. Open **Analysis** on the working copy. Get a prediction, test indexes or compare the original `SELECT` with a highlighted alternative in the adjacent editor.
+4. Open **Transactions**, load and parse your SQL, select a `SELECT` and click **Test selected SELECT separately**. Use **Return alternative to transaction** to send the edit back. Confirm and run the complete transaction. Each variant starts on a fresh copy of the reference database.
 
-Отдельная проверка SELECT видит состояние рабочей БД, а не промежуточные записи
-транзакции. Окончательный вывод даёт полный прогон с сохранением порядка команд,
-сверкой результатов SELECT, итоговых строк и состояний последовательностей.
-Сам исходный текст транзакции при передаче варианта не заменяется.
+A standalone query sees the working database without any preceding writes from the
+transaction. Returning an alternative preserves the original transaction text. The full
+run keeps the original statement order and checks query results, final rows and sequence states.
 
-На «Начало» можно вернуться кнопкой слева от вкладок. Там же доступны возврат
-к источнику, переход на подготовленную рабочую копию и последний результат.
-Настройки истории свёрнуты в отдельный блок; служебная БД не копируется вместе
-с предметными схемами. Требования к утилитам и правам — в [connections.md](connections.md).
+Click **Home** to the left of the tabs to switch back to the source, reopen the working
+copy or view the last result. History has a separate settings panel. PQO excludes the
+service database from the copy of the selected schemas. See
+[required tools and privileges](connections.md).
 
-Пароли действуют только в текущем сеансе. После перезапуска для выбранного
-профиля, включая рабочую копию, пароль нужно ввести снова. Если сервер требует
-пароль при получении планов, под сообщением появляется «Ввести пароль и повторить
-получение планов». Кнопка повторяет только EXPLAIN, сохраняя текст транзакции;
-изменение SQL или подключения сбрасывает прежний повтор.
+Passwords last for one session. After restarting, reenter the password for the active
+profile, including a working copy. If the server requires a password to fetch plans,
+click **Enter password and retry plans**. This repeats only `EXPLAIN` and preserves
+the transaction text. Changing the SQL or connection invalidates the retry.
 
-## Анализ отдельного SQL
+## Analyze one query
 
-Левый редактор содержит текущий `SELECT` или `WITH`, правый — независимый вариант.
-«Быстрый ML-прогноз» получает `EXPLAIN` без `ANALYZE`, собирает признаки SQL,
-плана и каталога БД. Сам анализируемый SELECT при этом не выполняется.
+Put a `SELECT` or `WITH` query on the left. The editor on the right holds an independent
+alternative. **Quick ML prediction** retrieves `EXPLAIN` without `ANALYZE` and extracts
+features from the SQL, plan and catalog without executing the query.
 
-Результат показывает прогноз, стоимость и строки плана, корневой узел и
-предварительных кандидатов. Стоимость PostgreSQL не является миллисекундами.
-Вероятности `NOOP`, `CREATE_INDEX`, `REWRITE_QUERY` задают направление проверки,
-но не подтверждают пользу изменения. Структурные гипотезы выводятся отдельно
-и не добавляются к итогам глубокой индексной проверки или переписывания.
+The result includes predicted time, estimated cost and rows, root node and initial
+candidates. PostgreSQL cost uses planner units. The probabilities for `NOOP`,
+`CREATE_INDEX` and `REWRITE_QUERY` help prioritize trials. Only a measured comparison
+can establish a benefit. Structural hypotheses appear separately from measured index
+and rewrite results.
 
-Оценка по прошлым измерениям того же SQL подписана отдельно от нового ML-прогноза.
-Калибровка зависит от БД и весов модели; порядок её применения описан в
-[database-calibration.md](database-calibration.md).
+An estimate from earlier measurements of the same SQL has its own label. Calibration
+depends on the database and model weights. See [database calibration](database-calibration.md).
 
-## Фактическая проверка
+## Measure an optimization
 
-«Глубокий анализ индексов» реально выполняет SELECT и создаёт пробные индексы.
-Последовательная модель рассматривает ограниченный набор шагов; проверяются
-использование индекса, фактическое время, пороги выигрыша и бюджет размера.
-Пробные изменения откатываются независимо от результата.
+**Test indexes** executes the `SELECT` and builds trial indexes. The sequential model
+considers a bounded number of steps. PQO checks actual index use, timings, minimum
+gains and the size budget. Trial changes roll back regardless of the outcome.
 
-Проверенный набор можно постоянно создать отдельной кнопкой после подтверждения.
-Имена созданных приложением индексов сохраняются в локальном журнале; откат
-удаляет только эти объекты. Размер, построение и влияние на запись показываются
-отдельно: ускорение одного SELECT не доказывает полезность индекса для всей БД.
+Creating the verified set permanently requires a separate action and confirmation.
+Check the active database first. A local journal records the exact index names so
+rollback removes only those objects. Review size, build time and write impact separately.
+An index that speeds up one read can still slow down the overall workload.
 
-Для переписывания доступны автоматический и ручной варианты. Изменённые строки
-выделяются жёлтым, добавленные — зелёным, удалённые — красным слева. При наведении
-показан прежний фрагмент. Подсветка не является проверкой эквивалентности.
-Порядок измерения и ограничения правил — в [sql-rewrite-workflow.md](sql-rewrite-workflow.md).
+For SQL rewrites, use an automatic suggestion or edit the alternative yourself.
+Yellow highlights changed lines, green marks insertions and red on the left marks
+deletions. Hover to see the old text. Run an explicit comparison to check equivalence.
+See [rewrite rules and measurement](sql-rewrite-workflow.md).
 
-Во время операции редакторы, настройки и конкурирующие действия блокируются.
-Отмена прерывает SQL, а управление возвращается после очистки. Тайм-аут исходного
-замера показывается как нижняя граница длительности, не как точное измерение.
+Editors, settings and conflicting actions are disabled during an operation. Cancellation
+interrupts SQL and returns control after cleanup. If the baseline times out, the displayed
+duration is a lower bound.
 
-## Транзакции
+## Compare transactions
 
-Рабочие режимы «SQL», «Анализ и проверки», «SQL + анализ» и «Подробный протокол»
-позволяют отдать площадь редактору или результатам. Панели меняют размер
-разделителями и запоминают компоновку. В переписывании SELECT можно развернуть
-редакторы, затем вернуть параметры проверки той же кнопкой.
+Switch between **SQL**, **Analysis and checks**, **SQL + analysis** and **Detailed report**
+to give the editor or results more space. Drag the dividers to resize panels. The app
+remembers the layout. In **Rewrite SQL**, expand the editors and use the same control
+to restore the test settings.
 
-Разбор, планы, параметры, индексные кандидаты, проверки чтений и выполнение
-на одноразовых копиях — отдельные действия с разными результатами.
-Полный порядок работы приведён в [transactions.md](transactions.md).
+Parsing, retrieving plans, binding parameters, finding indexes, testing reads and
+executing on disposable copies are separate actions. Follow the
+[transaction guide](transactions.md) for the full procedure.
 
-Транзакции поддерживают нерекурсивные SELECT CTE, включая источники для INSERT,
-UPDATE FROM и DELETE USING. В «Переписывание SELECT» для повторного использования
-CTE можно проверить NOT MATERIALIZED. Пример `university-cte-transactions.sql`
-содержит такую замену в SELECT 7. Ограничения и доказательство ключей описаны
-в [контракте CTE](transactions.md#нерекурсивные-cte).
+Nonrecursive `SELECT` CTEs can feed `INSERT`, `UPDATE FROM` and `DELETE USING`.
+Try `NOT MATERIALIZED` for a reused CTE in **Rewrite SQL**. Statement 7 in
+`university-cte-transactions.sql` demonstrates the change. See
+[CTE restrictions and key checks](transactions.md#nonrecursive-ctes).
 
-Раздел «Итоговая оптимизация» сравнивает четыре варианта на одном исходном снимке:
-исходная транзакция, только отмеченные индексы, только выбранная замена SELECT,
-оба изменения вместе. Сначала получите индексных кандидатов и отметьте 1–2,
-затем подготовьте замену в «Переписывание SELECT» и откройте итоговую проверку.
-Эталон подготовленного стенда подставляется автоматически.
+For **Overall optimization**, find index candidates and select one or two. Prepare an
+alternative in **Rewrite SQL**, then open the comparison. The app fills in the reference
+database from the prepared environment. Compare four variants on identical starting data.
 
-Основная таблица показывает время, выигрыш и решение. Чтение, запись, размер и
-построение индексов раскрываются флажком. После завершения параметры сворачиваются.
-При нескольких близких полезных вариантах единственный лучший не объявляется;
-при нестабильных замерах или различии данных рекомендация блокируется.
-JSON-экспорт содержит измерения и контрольные суммы, без исходного SQL и пароля.
+| Variant | Change |
+| --- | --- |
+| Baseline | Original statements |
+| Indexes | Selected indexes only |
+| SQL | Selected rewrite only |
+| Combined | Selected indexes and rewrite |
 
-## История и экспорт
+The main table shows timings, gain and the decision. Expand the details for reads,
+writes, index size and build time. Settings collapse after completion. Similar beneficial
+variants can tie. Unstable measurements or differences in data block a recommendation.
+The comparison JSON contains measurements and checksums and omits source SQL and passwords.
 
-Флажок «Сохранять в служебную историю» относится к обычному и глубокому анализу.
-Записи хранятся в отдельной служебной БД с указанием источника. В истории доступны
-прогноз, фактические измерения, причины отказа и шаги проверенных индексов.
+## History and export
 
-Сохранённый индексный кандидат можно принять или отклонить. Это изменение статуса,
-а не создание индекса. Переходы и аудит описаны в [database-model.md](database-model.md).
-Структурные рекомендации имеют отдельную обратную связь и протокол проверки.
+**Save to history** applies to regular and deep analysis. The separate service database
+stores the source context, prediction, actual measurements, rejection reasons and
+tested index steps.
 
-История и результаты экспортируются в JSON либо CSV с BOM. Проверки переписывания
-имеют отдельный локальный журнал, если включён соответствующий флажок. Он содержит
-SQL и измерения, поэтому перед передачей экспорта проверьте его содержимое.
-Транзакционный SQL автоматически в историю или обучение не попадает.
+Accepting or rejecting a saved index candidate updates its status only. See
+[status transitions and audit records](database-model.md). Structural suggestions
+have their own feedback and validation records.
 
-## Настройки и модели
+Export history and results as JSON or CSV with a byte order mark. The optional local
+rewrite journal contains SQL and timings. Review its contents before sharing exports.
+Transaction SQL is excluded from automatic history and training.
 
-Настройки исследуемой и служебной БД разделены. История разных источников
-объединяется только в служебном хранилище; см. [connections.md](connections.md).
+## Settings and models
 
-Новый профиль использует комплектную XGBoost plan-v1. Сохранённый выбор имеет
-приоритет; смена источника модель не переключает. Расширенный режим позволяет
-подключить совместимый артефакт или вернуться к сохранённым весам.
-Ошибка отсутствующих признаков означает несовместимость модели и приложения;
-заполнять такие признаки нулями нельзя.
+[Source and service connections](connections.md) have separate settings. Only the
+service database combines history across sources.
 
-В установленной версии локальные результаты находятся в
-`%LOCALAPPDATA%\PredictiveQueryOptimization\artifacts`, настройки — в QSettings.
-Веса и способы их проверки описаны в [models/README.md](../models/README.md).
+New profiles use the bundled XGBoost `plan-v1`. Existing selections take precedence.
+Switching sources keeps the selected model. Advanced mode lets you load compatible
+weights or restore the previous set. Missing features indicate a compatibility error.
+Never replace them with zeros.
+
+On Windows, the installed app stores local results in
+`%LOCALAPPDATA%\PredictiveQueryOptimization\artifacts` and settings in QSettings.
+See [models and verification](../models/README.md).

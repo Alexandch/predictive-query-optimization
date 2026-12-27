@@ -1,36 +1,37 @@
-# Калибровка прогноза
+# Calibrating runtime estimates
 
-Калибровка корректирует прогноз для конкретной БД без изменения весов XGBoost.
-Профиль привязан к `host:port/database` и SHA-256 модели, хранится локально
-и не переносится автоматически на другой источник или другую модель.
+Calibration adjusts predictions for one database without changing the XGBoost weights.
+PQO stores the profile locally and identifies it by `host:port/database` and the model's SHA-256 digest.
+Switching databases or models selects a different profile.
 
-## В приложении
+## Collect representative timings
 
-В расширенном режиме нажмите «Предварительно калибровать по файлу SQL» и выберите
-набор характерных read-only запросов. Калибровка реально выполняет
-`EXPLAIN ANALYZE`: один прогрев, затем пять замеров с ограничением времени.
-В профиль попадают медиана и диапазон, а не время ожидания интерфейса.
+In **Advanced mode**, choose **Calibrate from SQL file** and select representative read-only queries.
+Use a test database. Calibration executes each query with `EXPLAIN ANALYZE`, warms it up once,
+then collects five timed runs with a timeout. The profile stores the median and range of execution
+times. Time spent waiting for the UI is excluded.
 
-Дальнейший быстрый прогноз применяет готовый профиль без повторного выполнения
-SELECT. Точечная оценка для ранее измеренного SQL подписывается как результат
-прошлых измерений; её нельзя считать независимым прогнозом нового запроса.
+Subsequent quick predictions can use this profile without rerunning the SELECT. An estimate marked
+as based on past measurements of the same SQL is a historical observation. To evaluate prediction
+quality, reserve queries that were never used in calibration.
 
-## Когда применяется поправка
+## When PQO applies a correction
 
-Устойчивая сессия из пяти замеров точного SQL может использоваться сразу.
-При накоплении сессий учитываются до трёх последних. Групповые поправки учитывают
-JOIN, подзапросы, агрегации, сортировки и масштаб базового прогноза.
+A stable session of five measurements can inform the next prediction for that exact SQL immediately.
+PQO uses up to the three most recent sessions. Group corrections consider joins, subqueries,
+aggregation, sorting and the scale of the original prediction.
 
-Группа требует не менее трёх разных SQL и знакомого нормализованного шаблона.
-Общая групповая часть становится доступной после десяти разных SQL и применяется
-только при улучшении MAE не менее чем на 0,5 мс и 2%. На незнакомую структуру
-коэффициент автоматически не переносится.
+A group needs at least three distinct queries and a familiar normalized template. The general
+correction requires ten distinct queries and a reduction in mean absolute error (MAE) of at least
+**0.5 ms and 2%**. PQO avoids transferring a factor to unfamiliar query structures.
 
-MAE внутри профиля рассчитана на калибровочных наблюдениях. Независимую точность
-нужно проверять отдельно на SQL, не использованном для настройки поправки.
-Кэш, данные, аппаратная нагрузка и настройки PostgreSQL влияют на времена.
+The MAE shown in the profile describes calibration observations. Cache state, data distribution,
+hardware load and PostgreSQL settings can all affect independent measurements.
 
-## CLI
+## Command line
+
+Replace the example table with your own and set the [connection variables](connections.md).
+`add` executes SQL. `status` reads the local profile.
 
 ```powershell
 .\.venv\Scripts\pqo-calibrate.exe add models\xgboost\trial\xgboost_query_time.joblib artifacts\calibration\database.json "SELECT * FROM public.orders WHERE customer_id = 100"
@@ -38,16 +39,13 @@ MAE внутри профиля рассчитана на калибровочн
 .\.venv\Scripts\pqo-predict.exe models\xgboost\trial\xgboost_query_time.joblib "SELECT * FROM public.orders WHERE customer_id = 200" --calibration artifacts\calibration\database.json
 ```
 
-Замените таблицу на свою. Подключение задаётся [переменными окружения](connections.md).
-Команда `add` выполняет SQL; `status` читает профиль.
-
-Для раздельной проверки калибровки и контроля:
+To separate calibration from evaluation, run the two split strategies below.
 
 ```powershell
 .\.venv\Scripts\pqo-calibrate.exe experiment dataset\postgresql\production_control.csv models\xgboost\trial\xgboost_query_time.joblib artifacts\calibration\evaluation --calibration-fraction 0.20 --seed 1701 --split-mode parameter
 .\.venv\Scripts\pqo-calibrate.exe cross-validate dataset\postgresql\production_control.csv models\xgboost\trial\xgboost_query_time.joblib artifacts\calibration\cross-validation --runs 20 --seed-start 1 --split-mode both
 ```
 
-`parameter` оставляет разные SQL известных семейств по обе стороны разбиения;
-`unseen-template` удерживает целые семейства. Точные SQL не пересекаются.
-Эти команды создают отчёты, но не заменяют активную модель приложения.
+`parameter` puts different queries from known families on each side of the split.
+`unseen-template` holds out entire families. Neither split shares exact SQL between the two sets.
+Both commands write reports and leave the application's active model unchanged.

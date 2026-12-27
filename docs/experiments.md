@@ -1,83 +1,75 @@
-# Эксперименты и командная строка
+# Experiments and command-line tools
 
-Экспериментальные инструменты сохраняют отчёты и кандидатов отдельно от рабочих
-весов. Результат конкретного запуска находится в его JSON/CSV и manifest, где
-фиксируются данные, seed, параметры и отпечатки файлов. История изменений
-доступна в Git; текущие инструкции не дублируют протокол каждого запуска.
+Experiment tools keep reports and candidates separate from active weights. Each run's
+JSON, CSV and manifest files record inputs, random seed, parameters and file fingerprints.
+Use Git history for changes to the protocol.
 
-## Основные команды
+## Command reference
 
-Все перечисленные команды установлены через `pip install -e ".[dev]"`.
-Параметры и подкоманды доступны через `--help`.
+Install with `pip install -e ".[dev]"`. Run any command with `--help` for options and
+subcommands. [pyproject.toml](../pyproject.toml) defines the entry points. The CLI
+reads the process environment independently of saved desktop profiles.
 
-| Задача | Команды |
+| Task | Commands |
 | --- | --- |
-| Сбор, экспорт и объединение времён | `pqo-collect`, `pqo-generate`, `pqo-export`, `pqo-merge` |
-| Обучение и прогноз времени | `pqo-train`, `pqo-predict`, `pqo-calibrate` |
-| Общий анализ, структурные гипотезы | `pqo-analyze`, `pqo-structure` |
-| Пробные индексные действия | `pqo-index`, `pqo-recommend` |
-| Сбор и обучение одиночной DQN | `pqo-dqn-collect`, `pqo-dqn-negative`, `pqo-dqn-sample`, `pqo-merge-dqn`, `pqo-dqn-train` |
-| Последовательные индексные действия | `pqo-sequential-collect`, `pqo-sequential-merge`, `pqo-sequential-train`, `pqo-sequential-control` |
-| Переписывание и журнал | `pqo-rewrite`, `pqo-rewrite-journal`, `pqo-rewrite-batch` |
-| Офлайн-оценка переписываний | `pqo-rewrite-learning`, `pqo-rewrite-ranking`, `pqo-rewrite-pairwise` |
-| Выбор направления оптимизации | `pqo-strategy` |
-| Доменные нагрузки | `pqo-retail`, `pqo-pagila`, `pqo-chbenchmark` |
-| Контроль и разбиения | `pqo-production-benchmark`, `pqo-retail-control`, `pqo-logistics-control`, `pqo-domain-mix`, `pqo-dqn-domain-mix`, `pqo-baseline`, `pqo-final-experiment` |
+| Collect, export and merge timings | `pqo-collect`, `pqo-generate`, `pqo-export`, `pqo-merge` |
+| Train and predict query runtime | `pqo-train`, `pqo-predict`, `pqo-calibrate` |
+| Analyze queries and propose structural changes | `pqo-analyze`, `pqo-structure` |
+| Try indexes | `pqo-index`, `pqo-recommend` |
+| Collect experience and train a single-action DQN | `pqo-dqn-collect`, `pqo-dqn-negative`, `pqo-dqn-sample`, `pqo-merge-dqn`, `pqo-dqn-train` |
+| Evaluate sequential index actions | `pqo-sequential-collect`, `pqo-sequential-merge`, `pqo-sequential-train`, `pqo-sequential-control` |
+| Rewrite SQL and inspect the journal | `pqo-rewrite`, `pqo-rewrite-journal`, `pqo-rewrite-batch` |
+| Evaluate rewrites offline | `pqo-rewrite-learning`, `pqo-rewrite-ranking`, `pqo-rewrite-pairwise` |
+| Choose an optimization strategy | `pqo-strategy` |
+| Generate domain workloads | `pqo-retail`, `pqo-pagila`, `pqo-chbenchmark` |
+| Benchmark and split datasets | `pqo-production-benchmark`, `pqo-retail-control`, `pqo-logistics-control`, `pqo-domain-mix`, `pqo-dqn-domain-mix`, `pqo-baseline`, `pqo-final-experiment` |
 
-Точки входа определены в [pyproject.toml](../pyproject.toml).
-CLI использует переменные окружения, независимо от сохранённых профилей GUI.
+## Verify optimizations
 
-## Проверка оптимизаций
-
-Повторяемый контроль индексных и SQL-вариантов:
+Run repeatable index and SQL comparisons against the prepared schemas and datasets.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pqo.optimization_control --output artifacts\optimization-control --timeout-ms 8000 --repetitions 3
 .\.venv\Scripts\python.exe scripts\check_shared_aggregates.py --example examples\aviation-composite-distinct-rewrite.sql --output artifacts\shared-aggregates
 ```
 
-Они реально выполняют SQL; индексные проверки создают пробные объекты с откатом.
-Отсутствие достаточного выигрыша — допустимый результат, а не повод менять
-пороги после просмотра. Примеры зависят от подготовленных схем и данных.
+These commands execute SQL. Index trials create objects and roll them back.
+Set thresholds before running the comparison and keep them fixed even if the
+measured gain is too small to recommend a change.
 
-Для транзакций используйте [отдельную приёмку](testing.md#сквозная-проверка-транзакций).
-Протокол самостоятельных SELECT не измеряет DML и не заменяет всю транзакцию.
+Use the [end-to-end transaction checks](testing.md#end-to-end-transaction-checks)
+to measure writes and the entire transaction. Standalone `SELECT` trials cover reads only.
 
-## Сбор пар переписывания
+## Collect rewrite pairs
 
-`pqo-rewrite-batch` строит ограниченный набор по каталогам разрешённых схем.
-Без `--execute` формируется предварительный набор; с ним запускаются сравнение
-результатов и измерения:
+`pqo-rewrite-batch` uses the catalogs of allowed schemas to generate a bounded set
+of candidates. The default is a preview. Add `--execute` to compare results and measure time.
 
 ```powershell
 .\.venv\Scripts\pqo-rewrite-batch.exe --output artifacts\rewrite-batch --schema retail --max-cases 28
 .\.venv\Scripts\pqo-rewrite-batch.exe --output artifacts\rewrite-batch-measured --schema retail --max-cases 28 --execute
 ```
 
-Журнал хранит SQL и сырые измерения. При подготовке обучения `pqo-rewrite-learning`
-аудирует их пригодность; development/control назначаются явным manifest.
-Связанные формы исходного и переписанного SQL группируются вместе, включая
-случай «вариант стал исходным». Неприсвоенные и встроенные smoke-записи не
-становятся обучающими по умолчанию.
+The journal records SQL and raw measurements. `pqo-rewrite-learning` audits the
+records for training. Assign development and control sets through an explicit manifest.
+Keep related SQL forms together, including cases where a rewrite becomes the next
+original. Unassigned records and built-in smoke examples are excluded by default.
 
-В признаки входят AST и оценочный план; фактические времена, actual-планы и
-решение о принятии не используются как вход. Ранжирование и pairwise-модель
-остаются офлайн: они не включены в рабочий генератор и не обходят проверку
-эквивалентности. Подробности форматов доступны в `--help` соответствующих команд.
+Features come from the AST and estimated plan. Actual times, execution plans with
+actuals and acceptance decisions are excluded. Ranking and the pairwise model run
+offline. They neither change the live generator nor bypass equivalence checks.
+Use the relevant command's `--help` for formats.
 
-## Расширение моделей времени
+## Extend the runtime models
 
-Скрипты в [scripts](../scripts) разделяют этапы сбора, выбора и контроля:
+The [scripts](../scripts) separate data collection, candidate selection and evaluation.
 
-- `renew_training_targets.py` — свежие времена вместо смешения старых целей;
-- `heavy_fresh_experiment.py`, `ordered_features_experiment.py` — тяжёлые,
-  оконные и упорядоченные агрегаты;
-- `paired_regression_control.py` — парное сравнение замороженных моделей;
-- `audit_first_prediction.py`, `audit_paired_targets.py`, `audit_user_control.py`
-  — аудит первого прогноза, целей и пересечений с контролем;
-- `window_cte_experiment.py`, `aggregation_development_experiment.py`,
-  `complex_aggregation_experiment.py` — отдельные семейства SQL.
+- `renew_training_targets.py` refreshes measurements without mixing target generations.
+- `heavy_fresh_experiment.py` and `ordered_features_experiment.py` cover heavy queries, window functions and ordered aggregates.
+- `paired_regression_control.py` compares frozen models on paired examples.
+- `audit_first_prediction.py`, `audit_paired_targets.py` and `audit_user_control.py` audit first predictions, targets and overlap with control data.
+- `window_cte_experiment.py`, `aggregation_development_experiment.py` and `complex_aggregation_experiment.py` cover specific SQL families.
 
-Сначала просмотрите `--help` и входные manifest: отдельные этапы требуют
-результатов предыдущего сбора. Используйте новые каталоги запуска. Сохранённые
-контрольные SQL нельзя включать в обучение для улучшения того же отчёта.
+Review `--help` and input manifests first. Some stages require an earlier collection
+run. Use a new directory per run. Keep saved control queries out of training when
+evaluating against that control set.
